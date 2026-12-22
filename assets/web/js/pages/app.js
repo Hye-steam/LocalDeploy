@@ -809,29 +809,33 @@
     try { localStorage.setItem('ld_chat_' + currentPal().id, JSON.stringify(S.chatMsgs.slice(-100))); } catch (e) {}
   }
   function renderChat() {
-    setTopTitle('AI 聊天');
     const pals = loadPals();
     const pal = currentPal();
     if (!S.chatMsgs) S.chatMsgs = loadChatMsgs(pal.id);
-    let html = '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">' +
-      pals.map((x) => '<button class="btn sm' + (x.id === pal.id ? ' primary' : '') + '" data-act="chatPal" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') +
-      '<button class="btn sm ghost" data-act="chatNewPal">＋ 新角色</button>' +
-      '<button class="btn sm ghost" data-act="chatClear">清空</button></div>';
-    html += '<div id="chatMsgs">';
-    if (!S.chatMsgs.length) html += '<div class="empty"><div class="big">💬</div><p>和 ' + esc(pal.name) + ' 聊聊吧<br>用的是设置里的默认文本模型，本地模型先在模型页加载</p></div>';
+    const st = settings();
+    const cfg = (st.textBackends || []).find((b) => b.name === st.defaultTextBackend) || (st.textBackends || [])[0];
+    const modelName = cfg ? (cfg.model || cfg.name || '未选择模型') : '未配置模型';
+    setTopTitle('聊天');
+    let html = '<div class="ld-chat">' +
+      '<div class="ld-chat-model">' + esc(modelName) + '</div>' +
+      '<div class="ld-chat-pals"><button class="ld-pal" data-act="ldMenu">☰</button>' +
+      pals.map((x) => '<button class="ld-pal' + (x.id === pal.id ? ' on' : '') + '" data-act="chatPal" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') +
+      '<button class="ld-pal ghost" data-act="chatNewPal">＋ 新角色</button>' +
+      '<button class="ld-pal ghost" data-act="chatClear">清空</button></div>' +
+      '<div class="ld-chat-msgs" id="chatMsgs">';
+    if (!S.chatMsgs.length) html += '<div class="ld-chat-empty"><div class="big">💬</div><p>和 ' + esc(pal.name) + ' 聊聊吧</p></div>';
     for (const m of S.chatMsgs) {
       const mine = m.role === 'user';
-      html += '<div style="display:flex;justify-content:' + (mine ? 'flex-end' : 'flex-start') + ';margin:6px 0">' +
-        '<div style="max-width:82%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;word-break:break-word;background:' +
-        (mine ? 'var(--acc,#6b5ce7);color:#fff' : 'var(--card,#fff)') + '">' + esc(m.content) + '</div></div>';
+      html += '<div class="ld-msg ' + (mine ? 'mine' : 'theirs') + '"><div class="ld-bubble">' + esc(m.content || '…') + '</div></div>';
     }
-    html += '</div>';
-    html += '<div class="row" style="gap:6px;margin-top:10px;align-items:flex-end">' +
-      '<textarea id="chatInput" rows="2" placeholder="输入消息…" style="flex:1"></textarea>' +
-      '<button class="btn primary" data-act="chatSend"' + (S.chatBusy ? ' disabled' : '') + '>' + (S.chatBusy ? '生成中' : '发送') + '</button></div>';
+    html += '</div>' +
+      '<div class="ld-composer"><textarea id="chatInput" rows="1" placeholder="输入消息"></textarea>' +
+      '<button class="ld-send" data-act="chatSend"' + (S.chatBusy ? ' disabled' : '') + ' aria-label="发送">' + (S.chatBusy ? '…' : '↑') + '</button></div></div>';
     $('main').innerHTML = html;
     const box = $('chatMsgs');
-    if (box) box.scrollIntoView(false);
+    if (box) box.scrollTop = box.scrollHeight;
+    const input = $('chatInput');
+    if (input) input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } });
   }
   async function sendChat() {
     const input = $('chatInput');
@@ -861,6 +865,46 @@
     renderChat();
   }
 
+
+  function renderPalsPage() {
+    setTopTitle('Pals');
+    const pals = loadPals();
+    $('main').innerHTML = '<div class="ld-list">' + pals.map((x) =>
+      '<div class="ld-item" data-act="chatPalGo" data-id="' + esc(x.id) + '"><div class="ld-item-t">✨ ' + esc(x.name) + '</div><div class="ld-item-s">' + esc(x.prompt.slice(0, 60)) + '</div></div>').join('') +
+      '<button class="btn primary" data-act="chatNewPal" style="margin-top:12px">＋ 新建角色</button></div>';
+  }
+  function renderBench() {
+    setTopTitle('基准测试');
+    const st = settings();
+    const cfg = (st.textBackends || []).find((b) => b.name === st.defaultTextBackend) || (st.textBackends || [])[0];
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">当前模型</div><div class="ld-item-s">' +
+      esc(cfg ? (cfg.model || cfg.name) : '未配置') + '</div></div>' +
+      '<button class="btn primary" data-act="benchRun" id="benchBtn">开始测试</button>' +
+      '<div class="ld-item" id="benchResult" style="margin-top:12px"><div class="ld-item-s">测首字延迟和生成速度</div></div></div>';
+  }
+  async function runBench() {
+    const st = settings();
+    const cfg = (st.textBackends || []).find((b) => b.name === st.defaultTextBackend) || (st.textBackends || [])[0];
+    const box = $('benchResult'); const btn = $('benchBtn');
+    if (!cfg) { NS.toast('还没有配置文本模型接口'); return; }
+    if (btn) btn.disabled = true;
+    let chars = 0; let firstAt = 0; const t0 = performance.now();
+    try {
+      const backend = NS.textBackend.create(cfg);
+      await backend.chat([{ role: 'user', content: '请用中文写一段约200字的自我介绍。' }], { onDelta: (piece) => { if (!firstAt) firstAt = performance.now(); chars += piece.length; } });
+      const total = (performance.now() - t0) / 1000;
+      const gen = firstAt ? (performance.now() - firstAt) / 1000 : total;
+      if (box) box.innerHTML = '<div class="ld-item-t">结果</div><div class="ld-item-s">首字延迟 ' + ((firstAt - t0) / 1000).toFixed(2) + ' 秒<br>生成 ' + chars + ' 字，用时 ' + gen.toFixed(2) + ' 秒<br>速度约 ' + (gen > 0 ? (chars / gen).toFixed(1) : '-') + ' 字/秒</div>';
+    } catch (e) {
+      if (box) box.innerHTML = '<div class="ld-item-s">出错了：' + esc(e.message || e) + '</div>';
+    }
+    if (btn) btn.disabled = false;
+  }
+  function renderAbout() {
+    setTopTitle('关于');
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.1</div>' +
+      '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
+  }
   function renderShelf() {
     setTopTitle(renderBrandTitle(activeThemeId(), false), true);
     const books = NS.store.listBooks();
@@ -4509,6 +4553,9 @@
     renderStatusPill();
     if (S.view === 'home') renderHome();
     else if (S.view === 'chat') renderChat();
+    else if (S.view === 'pals') renderPalsPage();
+    else if (S.view === 'bench') renderBench();
+    else if (S.view === 'about') renderAbout();
     else if (S.view === 'shelf') renderShelf();
     else if (S.view === 'writing') renderWriting();
     else if (S.view === 'engine') renderEngine();
@@ -5606,6 +5653,12 @@
     chatPal: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; renderChat(); },
     chatClear: () => { S.chatMsgs = []; saveChatMsgs(); renderChat(); },
     chatSend: () => sendChat(),
+    ldMenu: () => openOverlay('<div class="grab"></div><div class="ld-menu">' +
+      [['chat','💬 聊天'],['pals','✨ Pals'],['engine','▦ 模型'],['bench','◎ 基准测试'],['settings','⚙ 设置'],['about','ⓘ 关于']]
+      .map((x) => '<div class="ld-menu-item" data-act="ldGo" data-view="' + x[0] + '">' + x[1] + '</div>').join('') + '</div>'),
+    ldGo: (el) => { closeOverlay(); S.chatMsgs = null; setView(el.getAttribute('data-view')); },
+    chatPalGo: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; setView('chat'); },
+    benchRun: () => runBench(),
     chatNewPal: () => openOverlay(
       '<div class="grab"></div><h3>新建角色</h3>' +
       '<label class="field">名字<input type="text" id="palName" placeholder="例如：小雪"></label>' +

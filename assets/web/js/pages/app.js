@@ -98,7 +98,7 @@
   ];
 
   const S = {
-    view: 'home',
+    view: 'chat',
     book: null,
     chapter: null,
     chapters: [],
@@ -645,7 +645,7 @@
         return true;
       }
       if (S.view === 'writing') { flushEditor(); setView('shelf'); return true; }
-      if (S.view !== 'home') { setView('home'); return true; }
+      if (S.view !== 'chat') { setView('chat'); return true; }
     } catch (err) {
       if (S.view === 'writing' && S.immersive) {
         S.immersive = false;

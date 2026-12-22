@@ -824,18 +824,85 @@
       '<button class="ld-pal ghost" data-act="chatClear">清空</button></div>' +
       '<div class="ld-chat-msgs" id="chatMsgs">';
     if (!S.chatMsgs.length) html += '<div class="ld-chat-empty"><div class="big">💬</div><p>和 ' + esc(pal.name) + ' 聊聊吧</p></div>';
-    for (const m of S.chatMsgs) {
+    const ppChat = pocketPrefs();
+    S.chatMsgs.forEach((m, idx) => {
       const mine = m.role === 'user';
-      html += '<div class="ld-msg ' + (mine ? 'mine' : 'theirs') + '"><div class="ld-bubble">' + esc(m.content || '…') + '</div></div>';
-    }
+      html += '<div class="ld-msg ' + (mine ? 'mine' : 'theirs') + '"><div class="ld-bubble">' + esc(m.content || '…') + '</div>' +
+        (!mine && m.content ? '<button class="ld-speak" data-act="chatSpeak" data-idx="' + idx + '" aria-label="朗读">' + (S.speakingIdx === idx ? '⏹' : '🔊') + '</button>' : '') +
+        '</div>';
+    });
     html += '</div>' +
-      '<div class="ld-composer"><textarea id="chatInput" rows="1" placeholder="输入消息"></textarea>' +
+      '<div class="ld-composer"><textarea id="chatInput" rows="1" placeholder="' + (S.voiceListening ? '正在聆听，请说话…' : '输入消息') + '"></textarea>' +
+      ((ppChat.voiceInput || ppChat.handsFree)
+        ? '<button class="ld-mic' + (S.voiceListening || S.handsFreeActive ? ' on' : '') + '" data-act="chatMic" aria-label="语音输入">' + (S.voiceListening ? '🔴' : '🎤') + '</button>'
+        : '') +
       '<button class="ld-send" data-act="chatSend"' + (S.chatBusy ? ' disabled' : '') + ' aria-label="发送">' + (S.chatBusy ? '…' : '↑') + '</button></div></div>';
     $('main').innerHTML = html;
     const box = $('chatMsgs');
     if (box) box.scrollTop = box.scrollHeight;
     const input = $('chatInput');
     if (input) input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } });
+  }
+  // 联网搜索：按设置 provider+key 经原生 HTTP 桥搜索（避开 WebView CORS），结果注入 system
+  async function webSearchContext(query) {
+    const pp = pocketPrefs();
+    if (!pp.searchConsent || !pp.searchKey) return '';
+    const count = Math.max(1, Math.min(10, pp.searchResults || 5));
+    try {
+      let items = [];
+      if ((pp.searchProvider || 'Brave') === 'Tavily') {
+        const res = await NS.http.request('POST', 'https://api.tavily.com/search',
+          { 'Content-Type': 'application/json' },
+          JSON.stringify({ api_key: pp.searchKey, query, max_results: count, search_depth: 'basic', include_answer: true }));
+        if (res.status >= 400) throw new Error('Tavily HTTP ' + res.status);
+        const j = JSON.parse(res.body || '{}');
+        if (j.answer) items.push('摘要：' + j.answer);
+        (j.results || []).forEach((r, i) => items.push((i + 1) + '. ' + (r.title || '') + '\n' + (r.content || '') + '\n' + (r.url || '')));
+      } else {
+        const url = 'https://api.search.brave.com/res/v1/web/search?q=' + encodeURIComponent(query) + '&count=' + count;
+        const res = await NS.http.request('GET', url,
+          { 'Accept': 'application/json', 'X-Subscription-Token': pp.searchKey }, '');
+        if (res.status >= 400) throw new Error('Brave HTTP ' + res.status);
+        const j = JSON.parse(res.body || '{}');
+        ((j.web && j.web.results) || []).forEach((r, i) =>
+          items.push((i + 1) + '. ' + (r.title || '') + '\n' + String(r.description || '').replace(/<[^>]+>/g, '') + '\n' + (r.url || '')));
+      }
+      if (!items.length) return '';
+      return '以下是联网搜索结果（回答时可引用，并注明来源链接）：\n' + items.join('\n\n').slice(0, 6000);
+    } catch (e) {
+      NS.toast('联网搜索失败，已直接回答：' + (e.message || e));
+      return '';
+    }
+  }
+  // 语音识别结果回调（bridge.js 转发原生层结果）
+  window.__ldVoiceResult = function (text, error) {
+    S.voiceListening = false;
+    if (error || !text) {
+      if (S.handsFreeActive) { S.handsFreeActive = false; NS.toast('免提已停止：' + (error || '没有识别到内容')); }
+      else if (error) NS.toast(error);
+      if (S.view === 'chat') renderChat();
+      return;
+    }
+    if (S.view !== 'chat') { S.chatMsgs = null; setView('chat'); }
+    const input = $('chatInput');
+    if (input) input.value = text;
+    if (S.handsFreeActive) sendChat();
+    else if (S.view === 'chat') renderChat(), ($('chatInput') || {}).value = text;
+  };
+  // TTS 朗读结束回调：免提模式下继续聆听，形成 识别→发送→朗读→再识别 循环
+  window.__ldTtsDone = function () {
+    S.speakingIdx = -1;
+    if (S.handsFreeActive && !S.chatBusy) {
+      S.voiceListening = true;
+      if (S.view === 'chat') renderChat();
+      NS.speech.startVoice();
+    } else if (S.view === 'chat') renderChat();
+  };
+  function syncNativePrefs() {
+    const pp = pocketPrefs();
+    NS.setAutoRelease(!!pp.autoRelease);
+    if (pp.apiServer) NS.apiServer.start(pp.apiPort || 8080, !!pp.apiLan, pp.apiKey || '');
+    else NS.apiServer.stop();
   }
   async function sendChat() {
     const input = $('chatInput');
@@ -853,7 +920,9 @@
     const reply = { role: 'assistant', content: '' };
     S.chatMsgs.push(reply);
     try {
-      const msgs = [{ role: 'system', content: pal.prompt }].concat(S.chatMsgs.slice(0, -1).slice(-20));
+      const searchCtx = await webSearchContext(text);
+      const sysContent = searchCtx ? (pal.prompt + '\n\n' + searchCtx) : pal.prompt;
+      const msgs = [{ role: 'system', content: sysContent }].concat(S.chatMsgs.slice(0, -1).slice(-20));
       await backend.chat(msgs, { onDelta: (piece) => { reply.content += piece; renderChat(); } });
       if (!reply.content) reply.content = '（模型没有返回内容）';
     } catch (e) {
@@ -863,6 +932,17 @@
     S.activeBackend = null;
     saveChatMsgs();
     renderChat();
+    // 文本转语音 / 免提：回复完成后朗读；免提在朗读结束回调里继续聆听
+    const ppAfter = pocketPrefs();
+    if ((ppAfter.tts || S.handsFreeActive) && reply.content && !/^出错了/.test(reply.content)) {
+      S.speakingIdx = S.chatMsgs.length - 1;
+      renderChat();
+      NS.speech.speak(reply.content);
+    } else if (S.handsFreeActive) {
+      S.voiceListening = true;
+      renderChat();
+      NS.speech.startVoice();
+    }
   }
 
 
@@ -902,7 +982,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.3</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.4</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4435,6 +4515,15 @@
   // ============================================================ 设置页
 
 
+  const WHISPER_MODELS = [
+    { name: 'Base', desc: '默认，速度快', size: '约 148 MB', file: 'ggml-base.bin' },
+    { name: 'Small', desc: '更准确，速度较慢。更适合其他语言', size: '约 488 MB', file: 'ggml-small.bin' },
+    { name: 'Large Turbo', desc: '在大多数手机上非常慢', size: '约 574 MB（q5_0 量化）', file: 'ggml-large-v3-turbo-q5_0.bin' },
+  ];
+  function whisperPath(x) {
+    const base = (NS.paths && NS.paths.modelsDir) || '/sdcard/Download/NovelStudio/模型';
+    return base + '/whisper/' + x.file;
+  }
   function pocketPrefs() {
     const st = settings();
     st.pocket = st.pocket || {};
@@ -4470,21 +4559,28 @@
     h += '<div class="ld-set-card"><div class="ld-set-h">内存设置</div>' +
       ldToggle('useMlock', '使用内存锁定', '强制系统将模型保留在RAM中，而不是交换或压缩') +
       ldToggle('useMmap', '内存映射', '使用内存映射文件加快模型加载速度') +
-      ldToggle('useRepack', '启用权重重新打包', '禁用内存映射时，提示词处理更快，且额外内存占用更低') + '</div>';
+      ldToggle('useRepack', '启用权重重新打包', '禁用内存映射时，提示词处理更快，且额外内存占用更低') +
+      '<div class="ld-set-s" style="padding:4px 2px">内存与批处理设置在下次加载模型时生效（llama.cpp load_mode / use_extra_bufts / n_ubatch）。</div></div>';
     h += '<div class="ld-set-card"><div class="ld-set-h">模型加载设置</div>' +
-      ldToggle('autoRelease', '自动卸载/加载', '当App在后台时自动卸载模型') +
+      ldToggle('autoRelease', '自动卸载/加载', '当App在后台时自动卸载模型释放内存（回前台需手动重新加载）') +
       ldToggle('autoNavChat', '自动导航到聊天', '开始加载时自动跳转至聊天页面。') + '</div>';
     h += '<div class="ld-set-card"><div class="ld-set-h">App设置</div>' +
       '<div class="ld-set-row"><div class="ld-set-main ld-set-t">🌐 语言</div>' +
       '<select class="ld-select" id="ldLang"><option value="zh"' + ((pp.language || 'zh') === 'zh' ? ' selected' : '') + '>中文 (ZH)</option><option value="en"' + (pp.language === 'en' ? ' selected' : '') + '>English (EN)</option></select></div>' +
       ldToggle('darkMode', '🌙 深色模式', '') +
       ldToggle('tts', '文本转语音', '朗读助手回复。') +
-      ldToggle('voiceInput', '语音输入', '在聊天中点击麦克风即可语音输入，语音会在您的设备上转写成文字。') +
+      ldToggle('voiceInput', '语音输入', '在聊天中点击麦克风即可语音输入，使用手机系统语音识别转写（可能需要网络，取决于系统引擎）。') +
       '<div class="ld-set-row col"><div class="ld-set-t">说话语言</div><div class="ld-set-s">自动检测</div></div>' +
-      ldToggle('handsFree', '免提语音', '') +
-      '<div class="ld-set-row col"><div class="ld-set-t">语音识别</div><div class="ld-set-s">语音输入和免提语音都会使用它。</div></div>' +
-      [['Base','默认，速度快','78 MB'],['Small','更准确，速度较慢。更适合其他语言','252 MB'],['Large Turbo','在大多数手机上非常慢','547 MB']]
-        .map((x) => '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">' + x[0] + '</div><div class="ld-set-s">' + x[1] + '<br>' + x[2] + '</div></div><button class="ld-pill-btn" data-act="ldWhisperDl" data-name="' + x[0] + '">下载</button></div>').join('') +
+      ldToggle('handsFree', '免提语音', '聊天页点麦克风开始：识别后自动发送、朗读回复、再继续聆听；再点麦克风停止。') +
+      '<div class="ld-set-row col"><div class="ld-set-t">语音识别</div><div class="ld-set-s">当前转写使用手机系统语音识别。下方 Whisper 模型可真实下载到手机保存（断点续传），但本地 Whisper 推理尚未接入，下载后暂不参与转写。</div></div>' +
+      WHISPER_MODELS.map((x) => {
+        const stW = (pp.whisperState || {})[x.name] || {};
+        const exists = NS.fs.exists(whisperPath(x));
+        const label = stW.status === 'downloading' ? ('下载中 ' + (stW.pct || 0) + '%')
+          : exists ? '已下载' : '下载';
+        return '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">' + x.name + '</div><div class="ld-set-s">' + x.desc + '<br>' + x.size + (exists ? ' · 已保存到模型目录' : '') + (stW.error ? '<br>' + esc(stW.error) : '') + '</div></div>' +
+          '<button class="ld-pill-btn" data-act="ldWhisperDl" data-name="' + x.name + '"' + (stW.status === 'downloading' ? ' disabled' : '') + '>' + label + '</button></div>';
+      }).join('') +
       '</div>';
     h += '<div class="ld-set-card"><div class="ld-set-h">联网搜索</div>' +
       '<div class="ld-set-row col"><div class="ld-set-s">让Pal用自己的工具搜索网络。需自备API密钥，LocalDeploy绝不保存您的密钥，也不会转发您的查询。</div>' +
@@ -4493,7 +4589,7 @@
       (pp.searchConsent ? '' : '<div style="text-align:right;margin-top:10px"><button class="ld-pill-btn" data-act="ldSearchConsent">我已了解</button></div>') + '</div>' +
       '<div class="ld-set-row"><div class="ld-set-main ld-set-t">搜索服务供应商</div>' +
       '<select class="ld-select" id="ldSearchProvider"><option' + ((pp.searchProvider || 'Brave') === 'Brave' ? ' selected' : '') + '>Brave</option><option' + (pp.searchProvider === 'Tavily' ? ' selected' : '') + '>Tavily</option></select></div>' +
-      '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">API密钥</div><div class="ld-set-s">' + (pp.searchKey ? '已设置密钥。' : '尚未设置密钥。同意以上声明后，可设置密钥并启用搜索。') + '</div></div>' +
+      '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">API密钥</div><div class="ld-set-s">' + (pp.searchKey ? ('已设置密钥，聊天发送时将先用 ' + esc(pp.searchProvider || 'Brave') + ' 搜索再回答。') : '尚未设置密钥，聊天不会联网搜索。同意以上声明后，可设置密钥并启用搜索。') + '</div></div>' +
       '<button class="ld-pill-btn" data-act="ldSearchKey"' + (pp.searchConsent ? '' : ' disabled') + '>设置密钥</button></div>' +
       ldSlider('searchResults', '每次搜索的结果数', 1, 10, 1, pp.searchResults || 5) +
       '<div class="ld-set-s">结果越少，模型的上下文就能保留更多空间。</div></div>';
@@ -4506,7 +4602,14 @@
       '<div class="ld-set-row col"><div class="ld-set-s">端口</div><input type="number" class="ld-input" id="ldApiPort" value="' + esc(String(pp.apiPort || 8080)) + '"></div>' +
       ldToggle('apiLan', '允许网络上的其他设备访问', '') +
       '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">API密钥</div><div class="ld-set-s">' + (pp.apiKey ? '已设置密钥。' : '未设置密钥：除浏览器页面外，任何能访问此服务器的应用都能使用它。') + '</div></div>' +
-      '<button class="ld-pill-btn" data-act="ldApiKey">设置密钥</button></div></div>';
+      '<button class="ld-pill-btn" data-act="ldApiKey">设置密钥</button></div>' +
+      (function () {
+        const apiSt = NS.apiServer.status();
+        const txt = apiSt.running
+          ? ('运行中：' + apiSt.address + '（' + (apiSt.lan ? '局域网可访问' : '仅本机') + '，模型' + (apiSt.modelLoaded ? '已加载：' + esc(apiSt.modelName || '') : '尚未加载，请求会返回 503') + '）')
+          : ('未运行' + (apiSt.lastError ? '：' + esc(apiSt.lastError) : ''));
+        return '<div class="ld-set-row col"><div class="ld-set-s">' + txt + '</div></div>';
+      })() + '</div>';
     h += '<div class="ld-set-card"><div class="ld-set-h">导出选项</div>' +
       '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">⬆ 导出聊天会话</div><div class="ld-set-s">导出全部角色的聊天记录为文件。</div></div>' +
       '<button class="ld-pill-btn" data-act="ldExportChats">导出</button></div></div>';
@@ -4571,7 +4674,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.1.0 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.1.4 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -4590,7 +4693,7 @@
     const ldSp = $('ldSearchProvider');
     if (ldSp) ldSp.addEventListener('change', () => { pocketPrefs().searchProvider = ldSp.value; NS.store.saveSettings(settings()); renderSettingsView(); });
     const ldPort = $('ldApiPort');
-    if (ldPort) ldPort.addEventListener('change', () => { pocketPrefs().apiPort = parseInt(ldPort.value, 10) || 8080; NS.store.saveSettings(settings()); });
+    if (ldPort) ldPort.addEventListener('change', () => { pocketPrefs().apiPort = parseInt(ldPort.value, 10) || 8080; NS.store.saveSettings(settings()); syncNativePrefs(); renderSettingsView(); });
     ['setUiScale', 'setEdFs', 'setEdLh', 'setKeepScreen', 'setAutoIndent', 'setFollowDark', 'setLightTheme', 'setDarkTheme'].forEach((id) => {
       const el = $(id);
       if (el) el.addEventListener('change', () => saveSettingsView());
@@ -5307,17 +5410,30 @@
         NS.toast('请先点击「选择本地 GGUF 模型文件」');
         return;
       }
-      const ok = NS.llama && NS.llama.start(lcfg.modelPath, {
-        threads: lcfg.threads,
-        ctxSize: lcfg.ctxSize,
-        batchSize: lcfg.batchSize,
-        gpuLayers: lcfg.gpuLayers,
-        temperature: lcfg.temperature,
-        maxTokens: lcfg.maxTokens,
-      });
-      const st = (NS.llama && NS.llama.status) ? NS.llama.status() : {};
-      NS.toast(ok ? '模型加载成功' : (st.lastError || '加载失败，请查看日志'));
-      renderEngine();
+      const pp = pocketPrefs();
+      const doLoad = () => {
+        const ok = NS.llama && NS.llama.start(lcfg.modelPath, {
+          threads: lcfg.threads,
+          ctxSize: lcfg.ctxSize,
+          batchSize: lcfg.batchSize,
+          ubatchSize: pp.ubatchSize || 512,
+          useMmap: !!pp.useMmap,
+          useMlock: !!pp.useMlock,
+          useRepack: !!pp.useRepack,
+          gpuLayers: lcfg.gpuLayers,
+          temperature: lcfg.temperature,
+          maxTokens: lcfg.maxTokens,
+        });
+        const st = (NS.llama && NS.llama.status) ? NS.llama.status() : {};
+        NS.toast(ok ? '模型加载成功' : (st.lastError || '加载失败，请查看日志'));
+        if (S.view === 'engine') renderEngine();
+      };
+      if (pp.autoNavChat) {
+        S.chatMsgs = null;
+        setView('chat');
+        NS.toast('正在加载模型…');
+        setTimeout(doLoad, 80);
+      } else doLoad();
     },
     llamaStop: () => {
       if (NS.llama) NS.llama.stop();
@@ -5753,6 +5869,36 @@
     chatPal: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; renderChat(); },
     chatClear: () => { S.chatMsgs = []; saveChatMsgs(); renderChat(); },
     chatSend: () => sendChat(),
+    chatMic: () => {
+      const pp = pocketPrefs();
+      if (S.handsFreeActive || S.voiceListening) {
+        S.handsFreeActive = false;
+        S.voiceListening = false;
+        NS.speech.stopVoice();
+        NS.speech.stopSpeak();
+        NS.toast('语音已停止');
+        renderChat();
+        return;
+      }
+      if (pp.handsFree) S.handsFreeActive = true;
+      S.voiceListening = true;
+      renderChat();
+      NS.speech.startVoice();
+    },
+    chatSpeak: (el) => {
+      const idx = parseInt(el.getAttribute('data-idx'), 10);
+      if (S.speakingIdx === idx) {
+        NS.speech.stopSpeak();
+        S.speakingIdx = -1;
+        renderChat();
+        return;
+      }
+      const m = (S.chatMsgs || [])[idx];
+      if (!m || !m.content) return;
+      S.speakingIdx = idx;
+      renderChat();
+      NS.speech.speak(m.content);
+    },
     ldMenu: () => openOverlay('<div class="grab"></div><div class="ld-menu">' +
       [['chat','💬 聊天'],['pals','✨ Pals'],['engine','▦ 模型'],['bench','◎ 基准测试'],['settings','⚙ 设置'],['about','ⓘ 关于']]
       .map((x) => '<div class="ld-menu-item" data-act="ldGo" data-view="' + x[0] + '">' + x[1] + '</div>').join('') + '</div>'),
@@ -5764,6 +5910,10 @@
       const k = el.getAttribute('data-key'); const pp = pocketPrefs();
       pp[k] = !pp[k]; NS.store.saveSettings(settings());
       if (k === 'darkMode') { const st2 = settings(); st2.theme = pp[k] ? 'obsidian_dark' : 'editorial_sage'; NS.store.saveSettings(st2); if (NS.applyTheme) NS.applyTheme(st2.theme); }
+      if (k === 'apiServer' || k === 'apiLan' || k === 'autoRelease') syncNativePrefs();
+      if (k === 'tts' && !pp[k]) NS.speech.stopSpeak();
+      if (k === 'handsFree' && !pp[k]) { S.handsFreeActive = false; NS.speech.stopVoice(); NS.speech.stopSpeak(); }
+      if (k === 'voiceInput' && !pp[k]) NS.speech.stopVoice();
       renderSettingsView();
     },
     ldSearchConsent: () => { pocketPrefs().searchConsent = true; NS.store.saveSettings(settings()); renderSettingsView(); },
@@ -5772,8 +5922,39 @@
     ldHfToken: () => openOverlay('<div class="grab"></div><h3>设置 Hugging Face 令牌</h3><label class="field">令牌<input type="password" id="ldHfInput" placeholder="hf_..."></label><div class="actions"><button class="btn primary" data-act="ldSaveHfToken">保存</button></div>'),
     ldSaveHfToken: () => { pocketPrefs().hfToken = (($('ldHfInput') || {}).value || '').trim(); NS.store.saveSettings(settings()); closeOverlay(); NS.toast('令牌已保存'); renderSettingsView(); },
     ldApiKey: () => openOverlay('<div class="grab"></div><h3>设置本地 API 密钥</h3><label class="field">API 密钥<input type="password" id="ldApiKeyInput"></label><div class="actions"><button class="btn primary" data-act="ldSaveApiKey">保存</button></div>'),
-    ldSaveApiKey: () => { pocketPrefs().apiKey = (($('ldApiKeyInput') || {}).value || '').trim(); NS.store.saveSettings(settings()); closeOverlay(); renderSettingsView(); },
-    ldWhisperDl: (el) => NS.toast(el.getAttribute('data-name') + ' 语音识别模型下载排队中'),
+    ldSaveApiKey: () => { pocketPrefs().apiKey = (($('ldApiKeyInput') || {}).value || '').trim(); NS.store.saveSettings(settings()); closeOverlay(); syncNativePrefs(); renderSettingsView(); },
+    ldWhisperDl: (el) => {
+      const name = el.getAttribute('data-name');
+      const x = WHISPER_MODELS.find((m) => m.name === name);
+      if (!x) return;
+      const pp = pocketPrefs();
+      pp.whisperState = pp.whisperState || {};
+      const dest = whisperPath(x);
+      if (NS.fs.exists(dest)) { NS.toast(name + ' 已下载：' + dest); return; }
+      pp.whisperState[name] = { status: 'downloading', pct: 0, error: '' };
+      NS.store.saveSettings(settings());
+      renderSettingsView();
+      const url = 'https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/' + x.file;
+      NS.downloader.start(url, dest, (prog) => {
+        const pp2 = pocketPrefs();
+        pp2.whisperState = pp2.whisperState || {};
+        if (prog.status === 'downloading') {
+          const pct = prog.total > 0 ? Math.floor(prog.done * 100 / prog.total) : 0;
+          const prev = (pp2.whisperState[name] || {}).pct || 0;
+          pp2.whisperState[name] = { status: 'downloading', pct, error: '' };
+          if (pct !== prev && S.view === 'settings') renderSettingsView();
+        } else if (prog.status === 'done') {
+          pp2.whisperState[name] = { status: 'done', pct: 100, error: '' };
+          NS.store.saveSettings(settings());
+          NS.toast(name + ' Whisper 模型下载完成（本地推理尚未接入，当前仍用系统识别）');
+          if (S.view === 'settings') renderSettingsView();
+        } else {
+          pp2.whisperState[name] = { status: 'error', pct: 0, error: '下载失败：' + (prog.error || prog.status) + '，再点下载可断点续传' };
+          NS.store.saveSettings(settings());
+          if (S.view === 'settings') renderSettingsView();
+        }
+      });
+    },
     ldExportChats: () => {
       const data = {};
       loadPals().forEach((x) => { data[x.name] = loadChatMsgs(x.id); });
@@ -6655,6 +6836,7 @@
 
   window.addEventListener('DOMContentLoaded', function () {
     S.settings = NS.store.readSettings();
+    try { syncNativePrefs(); } catch (e) {}
     render();
   });
 

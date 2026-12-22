@@ -6,15 +6,6 @@
   const DEFAULT_SETTINGS = {
     textBackends: [
       {
-        name: 'DeepSeek',
-        baseUrl: 'https://api.deepseek.com/v1',
-        apiKey: '',
-        model: 'deepseek-chat',
-        contextWindow: 32000,
-        temperature: 0.8,
-        maxTokens: 2000,
-      },
-      {
         name: '本地 llama.cpp',
         baseUrl: 'http://127.0.0.1:8080/v1',
         apiKey: '',
@@ -24,7 +15,7 @@
         maxTokens: 1500,
       },
     ],
-    defaultTextBackend: 'DeepSeek',
+    defaultTextBackend: '本地 llama.cpp',
     defaultRatio: '3:4',
     theme: 'editorial_sage',
     dailyTarget: 4000,
@@ -53,6 +44,13 @@
     merged.dailyStats = Object.assign({ date: todayStr(), words: 0 }, s.dailyStats || {});
     if (merged.dailyStats.date !== todayStr()) {
       merged.dailyStats = { date: todayStr(), words: 0 };
+    }
+    // 旧版默认 DeepSeek 预置：没填 Key 就移除，默认切到本地
+    if (Array.isArray(merged.textBackends)) {
+      merged.textBackends = merged.textBackends.filter((b) => !(b && b.name === 'DeepSeek' && !b.apiKey));
+      if (!merged.textBackends.some((b) => b.name === merged.defaultTextBackend)) {
+        merged.defaultTextBackend = merged.textBackends.length ? merged.textBackends[0].name : '';
+      }
     }
     return merged;
   }

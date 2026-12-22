@@ -232,6 +232,8 @@ public class LlamaHost {
         return j.toString();
     }
 
+    public static void stopGeneration() { try { if (libAvailable) nativeStop(); } catch (Throwable ignored) {} }
+    private static native void nativeStop();
     public static boolean isLoaded() { return loaded; }
     public static String modelName() { return activeModelName; }
 

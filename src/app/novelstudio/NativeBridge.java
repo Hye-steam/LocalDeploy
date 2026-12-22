@@ -365,6 +365,10 @@ public class NativeBridge {
     }
 
     @JavascriptInterface
+    @JavascriptInterface
+    public void llamaStopGen() { LlamaHost.stopGeneration(); }
+
+    @JavascriptInterface
     public String llamaLog() {
         return LlamaHost.getLog();
     }

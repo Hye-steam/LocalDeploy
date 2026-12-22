@@ -205,6 +205,7 @@
       try { return typeof Native.llamaStatus === 'function' ? JSON.parse(Native.llamaStatus() || '{}') : { running: false, libAvailable: false }; }
       catch (e) { return { running: false, libAvailable: false }; }
     },
+    stopGen() { try { if (typeof Native.llamaStopGen === 'function') Native.llamaStopGen(); } catch (e) {} },
     log() { try { return typeof Native.llamaLog === 'function' ? (Native.llamaLog() || '') : ''; } catch (e) { return ''; } },
     complete(reqObj, onDelta) {
       return new Promise((resolve, reject) => {

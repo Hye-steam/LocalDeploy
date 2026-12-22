@@ -821,7 +821,7 @@
     const modelLabel = modelName === 'local' ? (llamaName || '本地模型 · 未加载') : modelName;
     let html = '<div class="ld-chat">' +
       '<div class="ld-chat-head"><button class="ld-head-menu" data-act="ldMenu" aria-label="菜单">☰</button>' +
-      '<div class="ld-head-main" data-act="ldPickModel"><div class="ld-head-title">聊天</div><div class="ld-chat-model">' + esc(modelLabel) + '</div></div><button class="ld-head-menu" data-act="chatNewSession" aria-label="新开会话">📝</button></div>' +
+      '<div class="ld-head-main" data-act="ldPickModel"><div class="ld-head-title">聊天</div><div class="ld-chat-model">' + esc(modelLabel) + '</div></div><button class="ld-head-menu" data-act="chatNewSession" aria-label="新开会话"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button></div>' +
       '<div class="ld-chat-pals">' +
       pals.map((x) => '<button class="ld-pal' + (x.id === pal.id ? ' on' : '') + '" data-act="chatPal" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') +
       '<button class="ld-pal ghost" data-act="chatNewPal">＋ 新角色</button></div>' +
@@ -851,7 +851,9 @@
       ((ppChat.voiceInput || ppChat.handsFree)
         ? '<button class="ld-mic' + (S.voiceListening || S.handsFreeActive ? ' on' : '') + '" data-act="chatMic" aria-label="语音输入">' + (S.voiceListening ? '🔴' : '🎤') + '</button>'
         : '') +
-      '<button class="ld-send" data-act="chatSend"' + (S.chatBusy ? ' disabled' : '') + ' aria-label="发送">' + (S.chatBusy ? '…' : '↑') + '</button></div></div>';
+      (S.chatBusy
+        ? '<button class="ld-send" data-act="chatStop" aria-label="停止">■</button>'
+        : '<button class="ld-send" data-act="chatSend" aria-label="发送">↑</button>') + '</div></div>';
     $('main').innerHTML = html;
     const box = $('chatMsgs');
     if (box) box.scrollTop = box.scrollHeight;
@@ -935,6 +937,7 @@
     S.activeBackend = backend;
     const reply = { role: 'assistant', content: '' };
     S.chatMsgs.push(reply);
+    renderChat();
     try {
       const searchCtx = await webSearchContext(text);
       const sysContent = searchCtx ? (pal.prompt + '\n\n' + searchCtx) : pal.prompt;
@@ -1017,7 +1020,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.5</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.7</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4754,7 +4757,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.5 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.7 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -5995,10 +5998,24 @@
         (items.length ? items.map((x, i) => {
           const first = (x.msgs || []).find((m) => m.role === 'user');
           const title = first ? first.content.slice(0, 24) : '新会话';
-          return '<div class="ld-drawer-sess' + (x.cur ? ' cur' : '') + '" data-act="ldOpenSession" data-idx="' + i + '">' + esc(title) + '</div>';
+          return '<div class="ld-drawer-sess' + (x.cur ? ' cur' : '') + '"><span data-act="ldOpenSession" data-idx="' + i + '" style="flex:1;overflow:hidden;text-overflow:ellipsis">' + esc(title) + '</span>' +
+            '<button class="ld-sess-del" data-act="ldDelSession" data-idx="' + i + '" aria-label="删除会话">🗑</button></div>';
         }).join('') : '<div class="ld-drawer-day">暂无会话</div>') +
         '</div>');
       S._drawerSessions = items;
+    },
+    ldDelSession: (el) => {
+      const x = (S._drawerSessions || [])[Number(el.getAttribute('data-idx'))];
+      if (x && x.cur) { S.chatMsgs = []; saveChatMsgs(); }
+      else if (x) {
+        try {
+          const key = 'ld_sessions_' + currentPal().id;
+          const arr = JSON.parse(localStorage.getItem(key) || '[]').filter((y) => y.t !== x.t);
+          localStorage.setItem(key, JSON.stringify(arr));
+        } catch (e) {}
+      }
+      NS.toast('会话已删除');
+      ACTIONS.ldMenu();
     },
     ldOpenSession: (el) => {
       const x = (S._drawerSessions || [])[Number(el.getAttribute('data-idx'))];
@@ -6038,6 +6055,7 @@
       }
       S.chatMsgs = []; saveChatMsgs(); renderChat(); NS.toast('已新开会话');
     },
+    chatStop: () => { if (NS.llama && NS.llama.stopGen) NS.llama.stopGen(); NS.toast('已停止生成'); },
     chatCopy: (el) => { const m = S.chatMsgs[Number(el.getAttribute('data-idx'))]; if (m) { try { navigator.clipboard.writeText(m.content.replace(/<think>[\s\S]*?<\/think>/g, '').trim()); } catch (e) {} NS.toast('已复制'); } },
     ldThinkToggle: () => { S.thinkMode = !S.thinkMode; NS.toast(S.thinkMode ? '思考已开' : '思考已关'); renderChat(); },
     ldPickModel: () => {

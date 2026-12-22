@@ -13,6 +13,7 @@ static llama_model* g_model = nullptr;
 static llama_context* g_ctx = nullptr;
 static int g_n_ctx = 4096;
 static int g_n_threads = 6;
+static volatile bool g_stop = false;
 
 static std::string escape_json(const std::string& s) {
     std::string out;
@@ -149,7 +150,7 @@ Java_app_novelstudio_LlamaHost_nativeUnloadModel(JNIEnv*, jclass) {
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_app_novelstudio_LlamaHost_nativeCompleteJson(JNIEnv* env, jclass, jstring jReqJson) {
+Java_app_novelstudio_LlamaHost_nativeCompleteJson(JNIEnv* env, jclass hostCls, jstring jReqJson) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_model || !g_ctx) {
         return env->NewStringUTF("{\"error\":\"模型尚未加载\"}");
@@ -184,7 +185,6 @@ Java_app_novelstudio_LlamaHost_nativeCompleteJson(JNIEnv* env, jclass, jstring j
 
     std::string outText;
     std::string pending;
-    jclass hostCls = env->FindClass("app/novelstudio/LlamaHost");
     jmethodID onTok = hostCls ? env->GetStaticMethodID(hostCls, "onNativeToken", "(Ljava/lang/String;)V") : nullptr;
     auto flushPending = [&](bool force) {
         if (!onTok || pending.empty()) return;
@@ -207,7 +207,8 @@ Java_app_novelstudio_LlamaHost_nativeCompleteJson(JNIEnv* env, jclass, jstring j
         if (js) { env->CallStaticVoidMethod(hostCls, onTok, js); env->DeleteLocalRef(js); }
         if (env->ExceptionCheck()) env->ExceptionClear();
     };
-    for (int i = 0; i < maxTokens; ++i) {
+    g_stop = false;
+    for (int i = 0; i < maxTokens && !g_stop; ++i) {
         llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
         if (llama_vocab_is_eog(vocab, tok)) break;
         char buf[128];
@@ -223,3 +224,6 @@ Java_app_novelstudio_LlamaHost_nativeCompleteJson(JNIEnv* env, jclass, jstring j
     std::string resp = "{\"text\":\"" + escape_json(outText) + "\"}";
     return env->NewStringUTF(resp.c_str());
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_app_novelstudio_LlamaHost_nativeStop(JNIEnv*, jclass) { g_stop = true; }

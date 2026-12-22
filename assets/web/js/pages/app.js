@@ -821,7 +821,7 @@
     const modelLabel = modelName === 'local' ? (llamaName || '本地模型 · 未加载') : modelName;
     let html = '<div class="ld-chat">' +
       '<div class="ld-chat-head"><button class="ld-head-menu" data-act="ldMenu" aria-label="菜单">☰</button>' +
-      '<div class="ld-head-main"><div class="ld-head-title">聊天</div><div class="ld-chat-model">' + esc(modelLabel) + '</div></div></div>' +
+      '<div class="ld-head-main" data-act="ldPickModel"><div class="ld-head-title">聊天</div><div class="ld-chat-model">' + esc(modelLabel) + '</div></div></div>' +
       '<div class="ld-chat-pals">' +
       pals.map((x) => '<button class="ld-pal' + (x.id === pal.id ? ' on' : '') + '" data-act="chatPal" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') +
       '<button class="ld-pal ghost" data-act="chatNewPal">＋ 新角色</button></div>' +
@@ -830,12 +830,12 @@
     const ppChat = pocketPrefs();
     S.chatMsgs.forEach((m, idx) => {
       const mine = m.role === 'user';
-      html += '<div class="ld-msg ' + (mine ? 'mine' : 'theirs') + '"><div class="ld-bubble">' + esc(m.content || '…') + '</div>' +
+      html += '<div class="ld-msg ' + (mine ? 'mine' : 'theirs') + '"><div class="ld-bubble">' + (m.content ? esc(m.content) : '<span class="ld-typing"><i></i><i></i><i></i></span> 正在思考') + '</div>' +
         (!mine && m.content ? '<button class="ld-speak" data-act="chatSpeak" data-idx="' + idx + '" aria-label="朗读">' + (S.speakingIdx === idx ? '⏹' : '🔊') + '</button>' : '') +
         '</div>';
     });
     html += '</div>' +
-      '<div class="ld-composer"><textarea id="chatInput" rows="1" placeholder="' + (S.voiceListening ? '正在聆听，请说话…' : '输入消息') + '"></textarea>' +
+      '<div class="ld-composer"><button class="ld-think' + (S.thinkMode ? ' on' : '') + '" data-act="ldThinkToggle" aria-label="思考开关">💭思考</button><textarea id="chatInput" rows="1" placeholder="' + (S.voiceListening ? '正在聆听，请说话…' : '输入消息') + '"></textarea>' +
       ((ppChat.voiceInput || ppChat.handsFree)
         ? '<button class="ld-mic' + (S.voiceListening || S.handsFreeActive ? ' on' : '') + '" data-act="chatMic" aria-label="语音输入">' + (S.voiceListening ? '🔴' : '🎤') + '</button>'
         : '') +
@@ -929,9 +929,11 @@
       const msgs = [{ role: 'system', content: sysContent }].concat(S.chatMsgs.slice(0, -1).slice(-20));
       const ls = (NS.llama && NS.llama.status) ? NS.llama.status() : null;
       if (ls && ls.running && NS.llama.complete) {
-        const prompt = msgs.map((m) => '<|im_start|>' + m.role + '\n' + m.content + '<|im_end|>').join('\n') + '\n<|im_start|>assistant\n';
+        const msgs2 = msgs.map((m, i) => (i === msgs.length - 1 && m.role === 'user' && !S.thinkMode)
+          ? { role: m.role, content: m.content + ' /no_think' } : m);
+        const prompt = msgs2.map((m) => '<|im_start|>' + m.role + '\n' + m.content + '<|im_end|>').join('\n') + '\n<|im_start|>assistant\n';
         const res = await NS.llama.complete({ prompt, maxTokens: 1024, temperature: 0.7 });
-        reply.content = String((res && (res.text || res.content)) || '').replace(/<\|im_end\|>[\s\S]*$/, '').trim();
+        reply.content = String((res && (res.text || res.content)) || '').replace(/<\|im_end\|>[\s\S]*$/, '').replace(S.thinkMode ? /^$/ : /<think>[\s\S]*?<\/think>/g, '').trim();
         if (res && res.error) throw new Error(res.error);
       } else {
         await backend.chat(msgs, { onDelta: (piece) => { reply.content += piece; renderChat(); } });
@@ -994,7 +996,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.1</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.3</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4731,7 +4733,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.1 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.3 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -5476,7 +5478,7 @@
           ctxSize: lcfg.ctxSize,
           batchSize: lcfg.batchSize,
           ubatchSize: pp.ubatchSize || 512,
-          useMmap: !!pp.useMmap,
+          useMmap: pp.useMmap !== false,
           useMlock: !!pp.useMlock,
           useRepack: !!pp.useRepack,
           gpuLayers: lcfg.gpuLayers,
@@ -5965,6 +5967,28 @@
     ldGo: (el) => { closeOverlay(); S.chatMsgs = null; setView(el.getAttribute('data-view')); },
     chatPalGo: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; setView('chat'); },
     benchRun: () => runBench(),
+    ldThinkToggle: () => { S.thinkMode = !S.thinkMode; NS.toast(S.thinkMode ? '思考已开' : '思考已关'); renderChat(); },
+    ldPickModel: () => {
+      let installed = [];
+      try { installed = (NS.fs.list('/sdcard/NovelStudio/models') || []).filter((e) => !e.isDir && /\.gguf$/i.test(e.name) && !/mmproj/i.test(e.name)); } catch (_) {}
+      const ls = (NS.llama && NS.llama.status) ? NS.llama.status() : {};
+      openOverlay('<div class="grab"></div><h3>选择模型</h3>' +
+        (installed.length ? installed.map((f) => {
+          const path = '/sdcard/NovelStudio/models/' + f.name;
+          const sz = f.size > 0 ? (f.size / 1073741824).toFixed(2) + ' GB' : '';
+          return '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t" style="font-size:14px;word-break:break-all">' + esc(f.name) + '</div><div class="ld-set-s">' + esc(sz) + (ls.modelName === f.name && ls.running ? ' · 运行中' : '') + '</div></div>' +
+            '<button class="ld-pill-btn" data-act="ldLoadModel" data-path="' + esc(path) + '" data-name="' + esc(f.name) + '">加载</button></div>';
+        }).join('') : '<p class="muted">还没有已安装的模型，去模型页下载或添加。</p>'));
+    },
+    ldLoadModel: (el) => {
+      const st = settings(); st.llama = st.llama || {};
+      st.llama.modelPath = el.getAttribute('data-path');
+      st.llama.modelName = el.getAttribute('data-name');
+      NS.store.saveSettings(st);
+      closeOverlay();
+      NS.toast('正在加载模型…');
+      setTimeout(() => { ACTIONS.llamaStart(); renderChat(); }, 50);
+    },
     ldRecDownload: (el) => startHubDownloadUrl(el.getAttribute('data-url'), el.getAttribute('data-file')),
     ldAdvanced: () => { S.ldAdv = !S.ldAdv; renderSettingsView(); },
     ldToggle: (el) => {
@@ -6899,6 +6923,18 @@
     S.settings = NS.store.readSettings();
     try { syncNativePrefs(); } catch (e) {}
     render();
+    // 打开软件自动加载上次的本地模型
+    setTimeout(() => {
+      try {
+        const st = settings(); const lcfg = (st && st.llama) || {};
+        const ls = (NS.llama && NS.llama.status) ? NS.llama.status() : null;
+        if (lcfg.modelPath && ls && !ls.running && NS.fs.exists(lcfg.modelPath)) {
+          NS.toast('正在自动加载模型…');
+          ACTIONS.llamaStart();
+          if (S.view === 'chat') renderChat();
+        }
+      } catch (e) {}
+    }, 600);
   });
 
   try {

@@ -2651,3 +2651,12 @@ body[data-theme="obsidian_dark"] .cap-marquee-track .mq-copy {
 .ld-mic{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--bg);font-size:18px;flex:none}
 .ld-mic.on{background:#e5484d;color:#fff;border-color:#e5484d}
 .ld-speak{border:0;background:transparent;font-size:15px;padding:2px 4px;align-self:flex-end;opacity:.75}
+
+body.ld-chat-view #main{padding-top:10px}
+.ld-chat{height:calc(100dvh - 118px)}
+.ld-chat-head{display:flex;align-items:center;gap:14px;padding:6px 2px 12px}
+.ld-head-menu{background:none;border:0;color:var(--fg);font-size:24px;padding:4px}
+.ld-head-title{font-size:22px;font-weight:700;line-height:1.2}
+.ld-chat-model{margin:2px 0 0}
+.ld-composer{position:fixed;left:12px;right:12px;bottom:102px;z-index:30;box-shadow:0 4px 18px rgba(0,0,0,.18)}
+.ld-chat-msgs{padding-bottom:76px}

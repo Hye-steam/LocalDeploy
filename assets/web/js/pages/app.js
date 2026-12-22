@@ -815,10 +815,10 @@
     const st = settings();
     const cfg = (st.textBackends || []).find((b) => b.name === st.defaultTextBackend) || (st.textBackends || [])[0];
     const modelName = cfg ? (cfg.model || cfg.name || '未选择模型') : '未配置模型';
-    setTopTitle('聊天');
     let html = '<div class="ld-chat">' +
-      '<div class="ld-chat-model">' + esc(modelName) + '</div>' +
-      '<div class="ld-chat-pals"><button class="ld-pal" data-act="ldMenu">☰</button>' +
+      '<div class="ld-chat-head"><button class="ld-head-menu" data-act="ldMenu" aria-label="菜单">☰</button>' +
+      '<div class="ld-head-main"><div class="ld-head-title">聊天</div><div class="ld-chat-model">' + esc(modelName === 'local' ? '本地模型' : modelName) + '</div></div></div>' +
+      '<div class="ld-chat-pals">' +
       pals.map((x) => '<button class="ld-pal' + (x.id === pal.id ? ' on' : '') + '" data-act="chatPal" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') +
       '<button class="ld-pal ghost" data-act="chatNewPal">＋ 新角色</button>' +
       '<button class="ld-pal ghost" data-act="chatClear">清空</button></div>' +
@@ -982,7 +982,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.6</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.7</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4674,7 +4674,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.1.6 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.1.7 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -4750,6 +4750,8 @@
     S.settings = NS.store.readSettings();
     applyTheme(activeThemeId());
     $('topbar').classList.toggle('has-back', S.view === 'writing');
+    $('topbar').style.display = S.view === 'chat' ? 'none' : '';
+    document.body.classList.toggle('ld-chat-view', S.view === 'chat');
     const tabbar = $('tabbar');
     if (tabbar) tabbar.classList.toggle('hidden', S.view === 'writing');
     document.querySelectorAll('#tabbar .tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-view') === S.view));

@@ -178,6 +178,10 @@
 
   // ---------------- 内置 llama.cpp 文本引擎 ----------------
   const llamaPending = new Map();
+  window.__nsLlamaToken = function (id, piece) {
+    const p = llamaPending.get(id);
+    if (p && p.onDelta) { try { p.onDelta(piece); } catch (e) {} }
+  };
   window.__nsLlamaResult = function (id, jsonStr) {
     const p = llamaPending.get(id);
     if (!p) return;
@@ -202,17 +206,53 @@
       catch (e) { return { running: false, libAvailable: false }; }
     },
     log() { try { return typeof Native.llamaLog === 'function' ? (Native.llamaLog() || '') : ''; } catch (e) { return ''; } },
-    complete(reqObj) {
+    complete(reqObj, onDelta) {
       return new Promise((resolve, reject) => {
         if (typeof Native.llamaComplete !== 'function') {
           reject(new Error('当前安装包未包含内置 llama.cpp 桥接接口'));
           return;
         }
         const id = 'lm' + (++reqSeq);
-        llamaPending.set(id, { resolve, reject });
+        llamaPending.set(id, { resolve, reject, onDelta });
         Native.llamaComplete(id, JSON.stringify(reqObj || {}));
       });
     },
+  };
+
+  // ---------------- 语音：TTS 朗读 + 系统语音输入 ----------------
+  window.__nsVoiceResult = function (text, error) {
+    if (window.__ldVoiceResult) window.__ldVoiceResult(text || '', error || '');
+  };
+  window.__nsTtsDone = function () {
+    if (window.__ldTtsDone) window.__ldTtsDone();
+  };
+  NS.speech = {
+    speak(text) { try { if (typeof Native.speak === 'function') Native.speak(String(text || '')); } catch (e) {} },
+    stopSpeak() { try { if (typeof Native.stopSpeak === 'function') Native.stopSpeak(); } catch (e) {} },
+    startVoice() { try { if (typeof Native.startVoiceInput === 'function') Native.startVoiceInput(); } catch (e) {} },
+    stopVoice() { try { if (typeof Native.stopVoiceInput === 'function') Native.stopVoiceInput(); } catch (e) {} },
+  };
+
+  // ---------------- 本地 API 服务器 + 自动卸载 ----------------
+  NS.apiServer = {
+    start(port, lan, apiKey) {
+      try {
+        return typeof Native.apiServerStart === 'function'
+          ? JSON.parse(Native.apiServerStart(Number(port) || 8080, !!lan, String(apiKey || '')) || '{}')
+          : { running: false, lastError: '当前安装包未包含 API 服务器' };
+      } catch (e) { return { running: false, lastError: String(e.message || e) }; }
+    },
+    stop() {
+      try { return typeof Native.apiServerStop === 'function' ? JSON.parse(Native.apiServerStop() || '{}') : { running: false }; }
+      catch (e) { return { running: false }; }
+    },
+    status() {
+      try { return typeof Native.apiServerStatus === 'function' ? JSON.parse(Native.apiServerStatus() || '{}') : { running: false }; }
+      catch (e) { return { running: false }; }
+    },
+  };
+  NS.setAutoRelease = function (on) {
+    try { if (typeof Native.setAutoRelease === 'function') Native.setAutoRelease(!!on); } catch (e) {}
   };
 
   // ---------------- Google ML Kit 端侧离线英->中翻译 ----------------

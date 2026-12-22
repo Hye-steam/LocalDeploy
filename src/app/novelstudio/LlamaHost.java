@@ -34,6 +34,11 @@ public class LlamaHost {
     private static volatile int activeMaxTokens = 1024;
     private static volatile String lastError = "";
     private static final StringBuilder logBuf = new StringBuilder();
+    public static volatile java.util.function.Consumer<String> tokenListener = null;
+    public static void onNativeToken(String piece) {
+        java.util.function.Consumer<String> l = tokenListener;
+        if (l != null && piece != null && !piece.isEmpty()) { try { l.accept(piece); } catch (Throwable ignored) {} }
+    }
 
     static {
         try {

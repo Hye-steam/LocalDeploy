@@ -95,7 +95,8 @@ static void unload_locked() {
 
 extern "C" JNIEXPORT jint JNICALL
 Java_app_novelstudio_LlamaHost_nativeLoadModel(
-    JNIEnv* env, jclass, jstring jModelPath, jint nCtx, jint nThreads, jint nBatch, jint nGpuLayers) {
+    JNIEnv* env, jclass, jstring jModelPath, jint nCtx, jint nThreads, jint nBatch, jint nGpuLayers,
+    jint nUbatch, jboolean useMmap, jboolean useMlock, jboolean useRepack) {
     std::lock_guard<std::mutex> lock(g_mutex);
     unload_locked();
 
@@ -106,6 +107,12 @@ Java_app_novelstudio_LlamaHost_nativeLoadModel(
 
     llama_model_params mparams = llama_model_default_params();
     mparams.n_gpu_layers = nGpuLayers > 0 ? nGpuLayers : 0;
+    // 内存设置：mmap/mlock 映射到新版 llama.cpp 的 load_mode；权重重新打包 = use_extra_bufts
+    if (useMmap && useMlock)      mparams.load_mode = LLAMA_LOAD_MODE_MMAP_MLOCK;
+    else if (useMmap)             mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+    else if (useMlock)            mparams.load_mode = LLAMA_LOAD_MODE_MLOCK;
+    else                          mparams.load_mode = LLAMA_LOAD_MODE_NONE;
+    mparams.use_extra_bufts = useRepack ? true : false;
 
     g_model = llama_model_load_from_file(path, mparams);
     env->ReleaseStringUTFChars(jModelPath, path);
@@ -119,6 +126,8 @@ Java_app_novelstudio_LlamaHost_nativeLoadModel(
     g_n_threads = nThreads > 0 ? nThreads : 6;
     cparams.n_ctx = (uint32_t)g_n_ctx;
     cparams.n_batch = (uint32_t)(nBatch > 0 ? nBatch : 512);
+    cparams.n_ubatch = (uint32_t)(nUbatch > 0 ? nUbatch : cparams.n_batch);
+    if (cparams.n_ubatch > cparams.n_batch) cparams.n_ubatch = cparams.n_batch;
     cparams.n_threads = g_n_threads;
     cparams.n_threads_batch = g_n_threads;
 
@@ -128,7 +137,7 @@ Java_app_novelstudio_LlamaHost_nativeLoadModel(
         unload_locked();
         return -3;
     }
-    LOGI("Model loaded successfully (ctx=%d threads=%d)", g_n_ctx, g_n_threads);
+    LOGI("Model loaded (ctx=%d threads=%d batch=%u ubatch=%u load_mode=%d repack=%d)", g_n_ctx, g_n_threads, cparams.n_batch, cparams.n_ubatch, (int)mparams.load_mode, (int)mparams.use_extra_bufts);
     return 0;
 }
 
@@ -174,16 +183,41 @@ Java_app_novelstudio_LlamaHost_nativeCompleteJson(JNIEnv* env, jclass, jstring j
     llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::string outText;
+    std::string pending;
+    jclass hostCls = env->FindClass("app/novelstudio/LlamaHost");
+    jmethodID onTok = hostCls ? env->GetStaticMethodID(hostCls, "onNativeToken", "(Ljava/lang/String;)V") : nullptr;
+    auto flushPending = [&](bool force) {
+        if (!onTok || pending.empty()) return;
+        size_t cut = pending.size();
+        if (!force) {
+            // hold back an incomplete UTF-8 tail
+            size_t i = pending.size();
+            int cont = 0;
+            while (i > 0 && (pending[i-1] & 0xC0) == 0x80 && cont < 3) { --i; ++cont; }
+            if (i > 0) {
+                unsigned char lead = pending[i-1];
+                int need = (lead >= 0xF0) ? 4 : (lead >= 0xE0) ? 3 : (lead >= 0xC0) ? 2 : 1;
+                if ((int)(pending.size() - (i-1)) < need) cut = i-1;
+            }
+            if (cut == 0) return;
+        }
+        std::string piece = pending.substr(0, cut);
+        pending.erase(0, cut);
+        jstring js = env->NewStringUTF(piece.c_str());
+        if (js) { env->CallStaticVoidMethod(hostCls, onTok, js); env->DeleteLocalRef(js); }
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    };
     for (int i = 0; i < maxTokens; ++i) {
         llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
         if (llama_vocab_is_eog(vocab, tok)) break;
         char buf[128];
         int n = llama_token_to_piece(vocab, tok, buf, sizeof(buf), 0, true);
-        if (n > 0) outText.append(buf, n);
+        if (n > 0) { outText.append(buf, n); pending.append(buf, n); flushPending(false); }
 
         llama_batch next = llama_batch_get_one(&tok, 1);
         if (llama_decode(g_ctx, next) != 0) break;
     }
+    flushPending(true);
     llama_sampler_free(smpl);
 
     std::string resp = "{\"text\":\"" + escape_json(outText) + "\"}";

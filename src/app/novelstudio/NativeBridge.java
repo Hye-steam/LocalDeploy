@@ -38,6 +38,18 @@ public class NativeBridge {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ConcurrentHashMap<String, HttpURLConnection> activeConns = new ConcurrentHashMap<>();
     private final Set<String> abortedIds = ConcurrentHashMap.newKeySet();
+    private SpeechHost speech;
+
+    public SpeechHost speechHost() {
+        if (speech == null) {
+            speech = new SpeechHost(activity, new SpeechHost.JsCallback() {
+                @Override public void callJs(String fn, String... args) {
+                    NativeBridge.this.callJs(fn, args);
+                }
+            });
+        }
+        return speech;
+    }
 
     public NativeBridge(Activity activity) {
         this.activity = activity;
@@ -361,11 +373,44 @@ public class NativeBridge {
     public void llamaComplete(final String id, final String reqJson) {
         new Thread(new Runnable() {
             @Override public void run() {
-                String res = LlamaHost.complete(reqJson);
+                LlamaHost.tokenListener = (piece) -> callJs("window.__nsLlamaToken", id, piece);
+                String res;
+                try { res = LlamaHost.complete(reqJson); }
+                finally { LlamaHost.tokenListener = null; }
                 callJs("window.__nsLlamaResult", id, res);
             }
         }, "llama-gen").start();
     }
+
+    // ---------------- 语音：TTS 朗读 + 系统语音输入 ----------------
+
+    @JavascriptInterface
+    public void speak(String text) { speechHost().speak(text); }
+
+    @JavascriptInterface
+    public void stopSpeak() { speechHost().stopSpeak(); }
+
+    @JavascriptInterface
+    public void startVoiceInput() { speechHost().startVoiceInput(); }
+
+    @JavascriptInterface
+    public void stopVoiceInput() { speechHost().stopVoiceInput(); }
+
+    // ---------------- 本地 API 服务器（OpenAI 兼容） ----------------
+
+    @JavascriptInterface
+    public String apiServerStart(int port, boolean lan, String apiKey) {
+        return ApiServerHost.start(port, lan, apiKey);
+    }
+
+    @JavascriptInterface
+    public String apiServerStop() { return ApiServerHost.stop(); }
+
+    @JavascriptInterface
+    public String apiServerStatus() { return ApiServerHost.statusJson(); }
+
+    @JavascriptInterface
+    public void setAutoRelease(boolean on) { LlamaHost.autoRelease = on; }
 
     // ---------------- Google ML Kit 端侧离线英->中翻译 ----------------
 

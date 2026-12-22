@@ -821,7 +821,7 @@
     const modelLabel = modelName === 'local' ? (llamaName || '本地模型 · 未加载') : modelName;
     let html = '<div class="ld-chat">' +
       '<div class="ld-chat-head"><button class="ld-head-menu" data-act="ldMenu" aria-label="菜单">☰</button>' +
-      '<div class="ld-head-main" data-act="ldPickModel"><div class="ld-head-title">聊天</div><div class="ld-chat-model">' + esc(modelLabel) + '</div></div></div>' +
+      '<div class="ld-head-main" data-act="ldPickModel"><div class="ld-head-title">聊天</div><div class="ld-chat-model">' + esc(modelLabel) + '</div></div><button class="ld-head-menu" data-act="chatNewSession" aria-label="新开会话">📝</button></div>' +
       '<div class="ld-chat-pals">' +
       pals.map((x) => '<button class="ld-pal' + (x.id === pal.id ? ' on' : '') + '" data-act="chatPal" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') +
       '<button class="ld-pal ghost" data-act="chatNewPal">＋ 新角色</button></div>' +
@@ -830,8 +830,20 @@
     const ppChat = pocketPrefs();
     S.chatMsgs.forEach((m, idx) => {
       const mine = m.role === 'user';
-      html += '<div class="ld-msg ' + (mine ? 'mine' : 'theirs') + '"><div class="ld-bubble">' + (m.content ? esc(m.content) : '<span class="ld-typing"><i></i><i></i><i></i></span> 正在思考') + '</div>' +
-        (!mine && m.content ? '<button class="ld-speak" data-act="chatSpeak" data-idx="' + idx + '" aria-label="朗读">' + (S.speakingIdx === idx ? '⏹' : '🔊') + '</button>' : '') +
+      let bodyHtml;
+      if (!m.content) bodyHtml = '<span class="ld-typing"><i></i><i></i><i></i></span> 正在思考';
+      else if (!mine && /<think>/.test(m.content)) {
+        const tm = m.content.match(/<think>([\s\S]*?)(<\/think>|$)/);
+        const think = tm ? tm[1].trim() : '';
+        const rest = m.content.replace(/<think>[\s\S]*?(<\/think>|$)/, '').trim();
+        bodyHtml = (think ? '<details class="ld-thinkbox" open><summary>思考</summary><div>' + esc(think) + '</div></details>' : '') + esc(rest);
+      } else bodyHtml = esc(m.content);
+      html += '<div class="ld-msg ' + (mine ? 'mine' : 'theirs') + '"><div class="ld-bubble">' + bodyHtml + '</div>' +
+        (!mine && m.content ? '<div class="ld-msgbar">' +
+          '<button data-act="chatSpeak" data-idx="' + idx + '" aria-label="朗读">' + (S.speakingIdx === idx ? '⏹' : '▶') + '</button>' +
+          '<button data-act="chatCopy" data-idx="' + idx + '" aria-label="复制">⧉</button>' +
+          (m.stats ? '<span class="ld-stats">' + esc(m.stats) + '</span>' : '') +
+          '<button data-act="chatMsgMenu" data-idx="' + idx + '" aria-label="更多">···</button></div>' : '') +
         '</div>';
     });
     html += '</div>' +
@@ -932,9 +944,18 @@
         const msgs2 = msgs.map((m, i) => (i === msgs.length - 1 && m.role === 'user' && !S.thinkMode)
           ? { role: m.role, content: m.content + ' /no_think' } : m);
         const prompt = msgs2.map((m) => '<|im_start|>' + m.role + '\n' + m.content + '<|im_end|>').join('\n') + '\n<|im_start|>assistant\n';
-        const res = await NS.llama.complete({ prompt, maxTokens: 1024, temperature: 0.7 });
+        let streamed = ''; const t0 = Date.now(); let tFirst = 0; let nTok = 0;
+        const res = await NS.llama.complete({ prompt, maxTokens: 1024, temperature: 0.7 }, (piece) => {
+          streamed += piece; nTok++; if (!tFirst) tFirst = Date.now();
+          reply.content = streamed.replace(/<\|im_end\|>[\s\S]*$/, '');
+          renderChat();
+        });
         reply.content = String((res && (res.text || res.content)) || '').replace(/<\|im_end\|>[\s\S]*$/, '').replace(S.thinkMode ? /^$/ : /<think>[\s\S]*?<\/think>/g, '').trim();
         if (res && res.error) throw new Error(res.error);
+        if (nTok > 1 && tFirst) {
+          const secs = Math.max(0.1, (Date.now() - tFirst) / 1000);
+          reply.stats = Math.round(secs * 1000 / nTok) + '毫秒/token, ' + (nTok / secs).toFixed(2) + ' tokens/秒, ' + (tFirst - t0) + '毫秒 TTFT';
+        }
       } else {
         await backend.chat(msgs, { onDelta: (piece) => { reply.content += piece; renderChat(); } });
       }
@@ -996,7 +1017,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.3</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.4</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4733,7 +4754,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.3 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.4 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -5967,6 +5988,36 @@
     ldGo: (el) => { closeOverlay(); S.chatMsgs = null; setView(el.getAttribute('data-view')); },
     chatPalGo: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; setView('chat'); },
     benchRun: () => runBench(),
+    chatMsgMenu: (el) => {
+      const idx = Number(el.getAttribute('data-idx'));
+      openOverlay('<div class="grab"></div><h3>这条回复</h3>' +
+        '<button class="btn ghost" data-act="chatRegen" data-idx="' + idx + '" style="width:100%;margin-bottom:8px">↻ 重新生成</button>' +
+        '<button class="btn ghost" data-act="chatCopy" data-idx="' + idx + '" style="width:100%;margin-bottom:8px">⧉ 复制</button>' +
+        '<button class="btn ghost" data-act="chatDelMsg" data-idx="' + idx + '" style="width:100%;color:#e5484d">🗑 删除这条</button>');
+    },
+    chatDelMsg: (el) => { S.chatMsgs.splice(Number(el.getAttribute('data-idx')), 1); saveChatMsgs(); closeOverlay(); renderChat(); },
+    chatRegen: (el) => {
+      const idx = Number(el.getAttribute('data-idx'));
+      closeOverlay();
+      // remove this reply and resend the user message before it
+      let userText = '';
+      for (let i = idx - 1; i >= 0; i--) { if (S.chatMsgs[i].role === 'user') { userText = S.chatMsgs[i].content; S.chatMsgs.splice(i); break; } }
+      if (!userText) { renderChat(); return; }
+      renderChat();
+      const input = $('chatInput'); if (input) { input.value = userText; sendChat(); }
+    },
+    chatNewSession: () => {
+      if (S.chatMsgs.length) {
+        try {
+          const key = 'ld_sessions_' + currentPal().id;
+          const arr = JSON.parse(localStorage.getItem(key) || '[]');
+          arr.unshift({ t: Date.now(), msgs: S.chatMsgs.slice(-100) });
+          localStorage.setItem(key, JSON.stringify(arr.slice(0, 20)));
+        } catch (e) {}
+      }
+      S.chatMsgs = []; saveChatMsgs(); renderChat(); NS.toast('已新开会话');
+    },
+    chatCopy: (el) => { const m = S.chatMsgs[Number(el.getAttribute('data-idx'))]; if (m) { try { navigator.clipboard.writeText(m.content.replace(/<think>[\s\S]*?<\/think>/g, '').trim()); } catch (e) {} NS.toast('已复制'); } },
     ldThinkToggle: () => { S.thinkMode = !S.thinkMode; NS.toast(S.thinkMode ? '思考已开' : '思考已关'); renderChat(); },
     ldPickModel: () => {
       let installed = [];

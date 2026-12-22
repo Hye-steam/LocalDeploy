@@ -2675,3 +2675,12 @@ body.ld-chat-view #main{padding-top:10px}
 
 .ld-think{flex-shrink:0;border:1px solid var(--line);background:transparent;color:var(--fg3);border-radius:999px;padding:6px 10px;font-size:12px;cursor:pointer}
 .ld-think.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+
+.ld-thinkbox{background:rgba(59,110,180,.25);border-radius:12px;padding:10px 12px;margin-bottom:8px;color:#9ec3ee;font-size:13.5px;white-space:pre-wrap}
+.ld-thinkbox summary{cursor:pointer;font-weight:600;margin-bottom:6px}
+.ld-stats{font-size:11px;color:var(--fg3);margin-top:4px}
+.ld-copy{background:none;border:none;color:var(--fg3);cursor:pointer;font-size:14px;padding:2px}
+
+.ld-msgbar{display:flex;align-items:center;gap:14px;margin-top:6px}
+.ld-msgbar button{background:none;border:none;color:var(--fg2);cursor:pointer;font-size:15px;padding:2px}
+.ld-msgbar .ld-stats{margin-top:0}

@@ -924,7 +924,15 @@
       const searchCtx = await webSearchContext(text);
       const sysContent = searchCtx ? (pal.prompt + '\n\n' + searchCtx) : pal.prompt;
       const msgs = [{ role: 'system', content: sysContent }].concat(S.chatMsgs.slice(0, -1).slice(-20));
-      await backend.chat(msgs, { onDelta: (piece) => { reply.content += piece; renderChat(); } });
+      const ls = (NS.llama && NS.llama.status) ? NS.llama.status() : null;
+      if (ls && ls.running && NS.llama.complete) {
+        const prompt = msgs.map((m) => '<|im_start|>' + m.role + '\n' + m.content + '<|im_end|>').join('\n') + '\n<|im_start|>assistant\n';
+        const res = await NS.llama.complete({ prompt, maxTokens: 1024, temperature: 0.7 });
+        reply.content = String((res && (res.text || res.content)) || '').replace(/<\|im_end\|>[\s\S]*$/, '').trim();
+        if (res && res.error) throw new Error(res.error);
+      } else {
+        await backend.chat(msgs, { onDelta: (piece) => { reply.content += piece; renderChat(); } });
+      }
       if (!reply.content) reply.content = '（模型没有返回内容）';
     } catch (e) {
       reply.content = reply.content || ('出错了：' + (e.message || e));
@@ -983,7 +991,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.9</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.0</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4701,7 +4709,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.1.9 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.0 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {

@@ -2684,3 +2684,11 @@ body.ld-chat-view #main{padding-top:10px}
 .ld-msgbar{display:flex;align-items:center;gap:14px;margin-top:6px}
 .ld-msgbar button{background:none;border:none;color:var(--fg2);cursor:pointer;font-size:15px;padding:2px}
 .ld-msgbar .ld-stats{margin-top:0}
+
+.ld-drawer{padding:8px 4px}
+.ld-drawer-item{padding:14px 12px;font-size:17px;cursor:pointer;border-radius:10px}
+.ld-drawer-item:active{background:rgba(255,255,255,.08)}
+.ld-drawer-sep{height:1px;background:var(--line);margin:10px 4px}
+.ld-drawer-day{padding:10px 12px;color:var(--fg3);font-size:14px}
+.ld-drawer-sess{padding:12px 16px;font-size:15px;cursor:pointer;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ld-drawer-sess.cur{background:rgba(255,255,255,.16)}

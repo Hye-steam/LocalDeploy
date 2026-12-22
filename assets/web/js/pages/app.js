@@ -1017,7 +1017,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.4</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.5</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4754,7 +4754,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.4 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.5 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -5981,10 +5981,31 @@
       renderChat();
       NS.speech.speak(m.content);
     },
-    ldMenu: () => openOverlay('<div class="grab"></div><div class="ld-menu">' +
-      [['chat','💬 聊天'],['pals','✨ Pals'],['engine','▦ 模型'],['bench','◎ 基准测试'],['settings','⚙ 设置'],['about','ⓘ 关于']]
-      .map((x) => '<div class="ld-menu-item" data-act="ldGo" data-view="' + x[0] + '">' + x[1] + '</div>').join('') +
-      '<div class="ld-menu-item" data-act="chatClear">🗑 清空当前对话</div></div>'),
+    ldMenu: () => {
+      let sessions = [];
+      try { sessions = JSON.parse(localStorage.getItem('ld_sessions_' + currentPal().id) || '[]'); } catch (e) {}
+      const curTitle = (S.chatMsgs || []).find((m) => m.role === 'user');
+      const items = [];
+      if (curTitle) items.push({ t: Date.now(), msgs: S.chatMsgs, cur: true });
+      sessions.forEach((x) => items.push(x));
+      openOverlay('<div class="ld-drawer">' +
+        [['chat','💬 聊天'],['pals','✨ Pals'],['engine','▦ 模型'],['bench','◎ 基准测试'],['settings','⚙ 设置'],['about','ⓘ 关于']]
+        .map((x) => '<div class="ld-drawer-item" data-act="ldGo" data-view="' + x[0] + '">' + x[1] + '</div>').join('') +
+        '<div class="ld-drawer-sep"></div><div class="ld-drawer-day">今天</div>' +
+        (items.length ? items.map((x, i) => {
+          const first = (x.msgs || []).find((m) => m.role === 'user');
+          const title = first ? first.content.slice(0, 24) : '新会话';
+          return '<div class="ld-drawer-sess' + (x.cur ? ' cur' : '') + '" data-act="ldOpenSession" data-idx="' + i + '">' + esc(title) + '</div>';
+        }).join('') : '<div class="ld-drawer-day">暂无会话</div>') +
+        '</div>');
+      S._drawerSessions = items;
+    },
+    ldOpenSession: (el) => {
+      const x = (S._drawerSessions || [])[Number(el.getAttribute('data-idx'))];
+      closeOverlay();
+      if (x && !x.cur) { S.chatMsgs = x.msgs || []; saveChatMsgs(); }
+      setView('chat');
+    },
     ldGo: (el) => { closeOverlay(); S.chatMsgs = null; setView(el.getAttribute('data-view')); },
     chatPalGo: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; setView('chat'); },
     benchRun: () => runBench(),

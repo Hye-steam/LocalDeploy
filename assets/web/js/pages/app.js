@@ -902,7 +902,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.2</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.3</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4434,6 +4434,84 @@
 
   // ============================================================ 设置页
 
+
+  function pocketPrefs() {
+    const st = settings();
+    st.pocket = st.pocket || {};
+    return st.pocket;
+  }
+  function ldToggle(key, title, desc) {
+    const on = !!pocketPrefs()[key];
+    return '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">' + title + '</div>' +
+      (desc ? '<div class="ld-set-s">' + desc + '</div>' : '') + '</div>' +
+      '<button class="ld-switch' + (on ? ' on' : '') + '" data-act="ldToggle" data-key="' + key + '"><span></span></button></div>';
+  }
+  function ldSlider(key, title, min, max, step, val, suffix) {
+    return '<div class="ld-set-row col"><div class="ld-set-t">' + title + '</div>' +
+      '<div class="ld-slider-row"><input type="range" min="' + min + '" max="' + max + '" step="' + step + '" value="' + val + '" data-ldslider="' + key + '">' +
+      '<input type="number" class="ld-num" value="' + val + '" data-ldnum="' + key + '"></div>' +
+      '<div class="ld-set-s">' + title + '：<span data-ldval="' + key + '">' + val + '</span>' + (suffix || '') + '</div></div>';
+  }
+  function renderPocketSettings() {
+    const st = settings(); const pp = pocketPrefs();
+    st.llama = st.llama || {};
+    let h = '<div class="ld-set-card"><div class="ld-set-h">模型初始化设置</div>' +
+      '<div class="ld-set-row col"><div class="ld-set-t">设备选择</div><div class="ld-set-s">仅CPU - 未检测到硬件加速器</div></div>' +
+      '<div class="ld-set-row col"><div class="ld-set-t">上下文长度</div>' +
+      '<input type="number" class="ld-input" id="ldCtx" value="' + esc(String(st.llama.ctxSize || 2048)) + '">' +
+      '<div class="ld-set-s">需要重新加载模型以使更改生效。</div></div>' +
+      '<div class="ld-set-row" data-act="ldAdvanced"><div class="ld-set-main" style="color:var(--acc)">高级设置</div><div>' + (S.ldAdv ? '⌃' : '⌄') + '</div></div>';
+    if (S.ldAdv) {
+      h += ldSlider('batchSize', '批处理大小', 64, 2048, 64, st.llama.batchSize || 512) +
+        ldSlider('ubatchSize', '物理批处理大小', 64, 2048, 64, pp.ubatchSize || 512) +
+        ldSlider('threads', 'CPU线程', 1, 8, 1, st.llama.threads || 4);
+    }
+    h += '</div>';
+    h += '<div class="ld-set-card"><div class="ld-set-h">内存设置</div>' +
+      ldToggle('useMlock', '使用内存锁定', '强制系统将模型保留在RAM中，而不是交换或压缩') +
+      ldToggle('useMmap', '内存映射', '使用内存映射文件加快模型加载速度') +
+      ldToggle('useRepack', '启用权重重新打包', '禁用内存映射时，提示词处理更快，且额外内存占用更低') + '</div>';
+    h += '<div class="ld-set-card"><div class="ld-set-h">模型加载设置</div>' +
+      ldToggle('autoRelease', '自动卸载/加载', '当App在后台时自动卸载模型') +
+      ldToggle('autoNavChat', '自动导航到聊天', '开始加载时自动跳转至聊天页面。') + '</div>';
+    h += '<div class="ld-set-card"><div class="ld-set-h">App设置</div>' +
+      '<div class="ld-set-row"><div class="ld-set-main ld-set-t">🌐 语言</div>' +
+      '<select class="ld-select" id="ldLang"><option value="zh"' + ((pp.language || 'zh') === 'zh' ? ' selected' : '') + '>中文 (ZH)</option><option value="en"' + (pp.language === 'en' ? ' selected' : '') + '>English (EN)</option></select></div>' +
+      ldToggle('darkMode', '🌙 深色模式', '') +
+      ldToggle('tts', '文本转语音', '朗读助手回复。') +
+      ldToggle('voiceInput', '语音输入', '在聊天中点击麦克风即可语音输入，语音会在您的设备上转写成文字。') +
+      '<div class="ld-set-row col"><div class="ld-set-t">说话语言</div><div class="ld-set-s">自动检测</div></div>' +
+      ldToggle('handsFree', '免提语音', '') +
+      '<div class="ld-set-row col"><div class="ld-set-t">语音识别</div><div class="ld-set-s">语音输入和免提语音都会使用它。</div></div>' +
+      [['Base','默认，速度快','78 MB'],['Small','更准确，速度较慢。更适合其他语言','252 MB'],['Large Turbo','在大多数手机上非常慢','547 MB']]
+        .map((x) => '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">' + x[0] + '</div><div class="ld-set-s">' + x[1] + '<br>' + x[2] + '</div></div><button class="ld-pill-btn" data-act="ldWhisperDl" data-name="' + x[0] + '">下载</button></div>').join('') +
+      '</div>';
+    h += '<div class="ld-set-card"><div class="ld-set-h">联网搜索</div>' +
+      '<div class="ld-set-row col"><div class="ld-set-s">让Pal用自己的工具搜索网络。需自备API密钥，LocalDeploy绝不保存您的密钥，也不会转发您的查询。</div>' +
+      '<div class="ld-set-t" style="margin-top:10px">搜索会离开您的设备</div>' +
+      '<div class="ld-set-s">当Pal搜索网络时，您的查询会通过互联网发送给所选服务商。密钥和查询绝不会发送给LocalDeploy。</div>' +
+      (pp.searchConsent ? '' : '<div style="text-align:right;margin-top:10px"><button class="ld-pill-btn" data-act="ldSearchConsent">我已了解</button></div>') + '</div>' +
+      '<div class="ld-set-row"><div class="ld-set-main ld-set-t">搜索服务供应商</div>' +
+      '<select class="ld-select" id="ldSearchProvider"><option' + ((pp.searchProvider || 'Brave') === 'Brave' ? ' selected' : '') + '>Brave</option><option' + (pp.searchProvider === 'Tavily' ? ' selected' : '') + '>Tavily</option></select></div>' +
+      '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">API密钥</div><div class="ld-set-s">' + (pp.searchKey ? '已设置密钥。' : '尚未设置密钥。同意以上声明后，可设置密钥并启用搜索。') + '</div></div>' +
+      '<button class="ld-pill-btn" data-act="ldSearchKey"' + (pp.searchConsent ? '' : ' disabled') + '>设置密钥</button></div>' +
+      ldSlider('searchResults', '每次搜索的结果数', 1, 10, 1, pp.searchResults || 5) +
+      '<div class="ld-set-s">结果越少，模型的上下文就能保留更多空间。</div></div>';
+    h += '<div class="ld-set-card"><div class="ld-set-h">API设置</div>' +
+      '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">Hugging Face令牌</div><div class="ld-set-s">设置令牌以从Hugging Face访问受限模型。</div></div>' +
+      '<button class="ld-pill-btn" data-act="ldHfToken">设置令牌</button></div>' +
+      ldToggle('useHfToken', '使用HF令牌', '启用后使用令牌进行API请求。若令牌导致身份验证问题，请将其禁用。') + '</div>';
+    h += '<div class="ld-set-card"><div class="ld-set-h">本地 API 服务器</div>' +
+      ldToggle('apiServer', '开放已加载的模型', '让其他应用通过OpenAI兼容的API使用已加载的模型。请求会和您的聊天一起排队，依次处理。') +
+      '<div class="ld-set-row col"><div class="ld-set-s">端口</div><input type="number" class="ld-input" id="ldApiPort" value="' + esc(String(pp.apiPort || 8080)) + '"></div>' +
+      ldToggle('apiLan', '允许网络上的其他设备访问', '') +
+      '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">API密钥</div><div class="ld-set-s">' + (pp.apiKey ? '已设置密钥。' : '未设置密钥：除浏览器页面外，任何能访问此服务器的应用都能使用它。') + '</div></div>' +
+      '<button class="ld-pill-btn" data-act="ldApiKey">设置密钥</button></div></div>';
+    h += '<div class="ld-set-card"><div class="ld-set-h">导出选项</div>' +
+      '<div class="ld-set-row"><div class="ld-set-main"><div class="ld-set-t">⬆ 导出聊天会话</div><div class="ld-set-s">导出全部角色的聊天记录为文件。</div></div>' +
+      '<button class="ld-pill-btn" data-act="ldExportChats">导出</button></div></div>';
+    return h;
+  }
   function renderSettingsView() {
     setTopTitle('设置', false);
     const st = settings();
@@ -4447,7 +4525,7 @@
     const darkThemeOpts = THEMES.filter((t) => !NS.themeIcons.meta(t.id).lightBg).map((t) =>
       '<option value="' + t.id + '"' + ((ui.darkTheme || 'obsidian_dark') === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
 
-    let html = '<div class="h2">界面显示、字体与沉浸体验</div>' +
+    let html = renderPocketSettings() + '<div class="h2">小说与生图设置</div>' +
       '<div class="card">' +
         '<div class="row" style="margin-bottom:10px">' +
           '<div style="flex:1"><div style="font-weight:600">默认题材风格</div><div class="sub">' + esc(curTheme.name) + '</div></div>' +
@@ -4495,6 +4573,24 @@
 
     html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.1.0 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
+    document.querySelectorAll('[data-ldslider]').forEach((el) => {
+      el.addEventListener('input', () => {
+        const k = el.getAttribute('data-ldslider'); const v = parseInt(el.value, 10);
+        const num = document.querySelector('[data-ldnum="' + k + '"]'); if (num) num.value = v;
+        const lab = document.querySelector('[data-ldval="' + k + '"]'); if (lab) lab.textContent = v;
+        const st2 = settings(); st2.llama = st2.llama || {}; const pp2 = pocketPrefs();
+        if (k === 'batchSize' || k === 'threads') st2.llama[k] = v; else pp2[k] = v;
+        NS.store.saveSettings(st2);
+      });
+    });
+    const ldCtx = $('ldCtx');
+    if (ldCtx) ldCtx.addEventListener('change', () => { const st2 = settings(); st2.llama = st2.llama || {}; st2.llama.ctxSize = parseInt(ldCtx.value, 10) || 2048; NS.store.saveSettings(st2); NS.toast('上下文长度已保存，重新加载模型生效'); });
+    const ldLang = $('ldLang');
+    if (ldLang) ldLang.addEventListener('change', () => { pocketPrefs().language = ldLang.value; NS.store.saveSettings(settings()); });
+    const ldSp = $('ldSearchProvider');
+    if (ldSp) ldSp.addEventListener('change', () => { pocketPrefs().searchProvider = ldSp.value; NS.store.saveSettings(settings()); renderSettingsView(); });
+    const ldPort = $('ldApiPort');
+    if (ldPort) ldPort.addEventListener('change', () => { pocketPrefs().apiPort = parseInt(ldPort.value, 10) || 8080; NS.store.saveSettings(settings()); });
     ['setUiScale', 'setEdFs', 'setEdLh', 'setKeepScreen', 'setAutoIndent', 'setFollowDark', 'setLightTheme', 'setDarkTheme'].forEach((id) => {
       const el = $(id);
       if (el) el.addEventListener('change', () => saveSettingsView());
@@ -5663,6 +5759,29 @@
     ldGo: (el) => { closeOverlay(); S.chatMsgs = null; setView(el.getAttribute('data-view')); },
     chatPalGo: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; setView('chat'); },
     benchRun: () => runBench(),
+    ldAdvanced: () => { S.ldAdv = !S.ldAdv; renderSettingsView(); },
+    ldToggle: (el) => {
+      const k = el.getAttribute('data-key'); const pp = pocketPrefs();
+      pp[k] = !pp[k]; NS.store.saveSettings(settings());
+      if (k === 'darkMode') { const st2 = settings(); st2.theme = pp[k] ? 'obsidian_dark' : 'editorial_sage'; NS.store.saveSettings(st2); if (NS.applyTheme) NS.applyTheme(st2.theme); }
+      renderSettingsView();
+    },
+    ldSearchConsent: () => { pocketPrefs().searchConsent = true; NS.store.saveSettings(settings()); renderSettingsView(); },
+    ldSearchKey: () => openOverlay('<div class="grab"></div><h3>设置搜索 API 密钥</h3><label class="field">API 密钥<input type="password" id="ldKeyInput"></label><div class="actions"><button class="btn primary" data-act="ldSaveSearchKey">保存</button></div>'),
+    ldSaveSearchKey: () => { pocketPrefs().searchKey = (($('ldKeyInput') || {}).value || '').trim(); NS.store.saveSettings(settings()); closeOverlay(); renderSettingsView(); },
+    ldHfToken: () => openOverlay('<div class="grab"></div><h3>设置 Hugging Face 令牌</h3><label class="field">令牌<input type="password" id="ldHfInput" placeholder="hf_..."></label><div class="actions"><button class="btn primary" data-act="ldSaveHfToken">保存</button></div>'),
+    ldSaveHfToken: () => { pocketPrefs().hfToken = (($('ldHfInput') || {}).value || '').trim(); NS.store.saveSettings(settings()); closeOverlay(); NS.toast('令牌已保存'); renderSettingsView(); },
+    ldApiKey: () => openOverlay('<div class="grab"></div><h3>设置本地 API 密钥</h3><label class="field">API 密钥<input type="password" id="ldApiKeyInput"></label><div class="actions"><button class="btn primary" data-act="ldSaveApiKey">保存</button></div>'),
+    ldSaveApiKey: () => { pocketPrefs().apiKey = (($('ldApiKeyInput') || {}).value || '').trim(); NS.store.saveSettings(settings()); closeOverlay(); renderSettingsView(); },
+    ldWhisperDl: (el) => NS.toast(el.getAttribute('data-name') + ' 语音识别模型下载排队中'),
+    ldExportChats: () => {
+      const data = {};
+      loadPals().forEach((x) => { data[x.name] = loadChatMsgs(x.id); });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'LocalDeploy-chats.json'; a.click();
+      NS.toast('聊天会话已导出');
+    },
     ldAddHF: () => { S.hubMirror = 'hf-mirror'; S.hubMode = 'text'; S.modelTab = 'hub'; renderEngine(); },
     ldAddRemote: () => openOverlay('<div class="grab"></div><h3>添加远端模型</h3>' +
       '<label class="field">名称<input type="text" id="rmName" placeholder="例如：我的 API"></label>' +

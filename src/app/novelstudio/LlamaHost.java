@@ -24,6 +24,12 @@ public class LlamaHost {
     private static volatile int activeCtx = 4096;
     private static volatile int activeBatch = 512;
     private static volatile int activeGpuLayers = 0;
+    private static volatile int activeUbatch = 512;
+    private static volatile boolean activeUseMmap = false;
+    private static volatile boolean activeUseMlock = false;
+    private static volatile boolean activeUseRepack = false;
+    /** 设置页「自动卸载/加载」：App 进后台时由 MainActivity.onStop 卸载模型 */
+    public static volatile boolean autoRelease = false;
     private static volatile double activeTemp = 0.7;
     private static volatile int activeMaxTokens = 1024;
     private static volatile String lastError = "";
@@ -46,7 +52,8 @@ public class LlamaHost {
         }
     }
 
-    private static native int nativeLoadModel(String modelPath, int nCtx, int nThreads, int nBatch, int nGpuLayers);
+    private static native int nativeLoadModel(String modelPath, int nCtx, int nThreads, int nBatch, int nGpuLayers,
+            int nUbatch, boolean useMmap, boolean useMlock, boolean useRepack);
     private static native void nativeUnloadModel();
     private static native String nativeCompleteJson(String requestJson);
 
@@ -92,6 +99,8 @@ public class LlamaHost {
             rec.put("temperature", 0.7);
             rec.put("maxTokens", 1024);
             String soc = (Build.VERSION.SDK_INT >= 31 ? Build.SOC_MODEL : Build.HARDWARE);
+            rec.put("totalMB", totalMB);
+            rec.put("cores", cores);
             rec.put("deviceHint", cores + " 核" + (totalMB > 0 ? (" · " + Math.round(totalMB / 1024.0) + "GB 内存") : "") + (soc != null && !soc.isEmpty() ? (" · " + soc) : ""));
         } catch (Exception ignored) {}
         return rec;
@@ -131,6 +140,10 @@ public class LlamaHost {
                 if (opts.has("gpuLayers")) activeGpuLayers = Math.max(0, opts.optInt("gpuLayers", activeGpuLayers));
                 if (opts.has("temperature")) activeTemp = Math.max(0.0, Math.min(2.0, opts.optDouble("temperature", activeTemp)));
                 if (opts.has("maxTokens")) activeMaxTokens = Math.max(64, opts.optInt("maxTokens", activeMaxTokens));
+                if (opts.has("ubatchSize")) activeUbatch = Math.max(64, opts.optInt("ubatchSize", activeUbatch));
+                if (opts.has("useMmap")) activeUseMmap = opts.optBoolean("useMmap", activeUseMmap);
+                if (opts.has("useMlock")) activeUseMlock = opts.optBoolean("useMlock", activeUseMlock);
+                if (opts.has("useRepack")) activeUseRepack = opts.optBoolean("useRepack", activeUseRepack);
             }
         } catch (Exception ignored) {}
 
@@ -140,8 +153,9 @@ public class LlamaHost {
             return false;
         }
         try {
-            appendLog("[llama.cpp] 加载模型：" + activeModelName + " | ctx=" + activeCtx + " threads=" + activeThreads + " batch=" + activeBatch + " ngl=" + activeGpuLayers);
-            int rc = nativeLoadModel(activeModelPath, activeCtx, activeThreads, activeBatch, activeGpuLayers);
+            appendLog("[llama.cpp] 加载模型：" + activeModelName + " | ctx=" + activeCtx + " threads=" + activeThreads + " batch=" + activeBatch + " ubatch=" + activeUbatch + " ngl=" + activeGpuLayers + " mmap=" + activeUseMmap + " mlock=" + activeUseMlock + " repack=" + activeUseRepack);
+            int rc = nativeLoadModel(activeModelPath, activeCtx, activeThreads, activeBatch, activeGpuLayers,
+                    activeUbatch, activeUseMmap, activeUseMlock, activeUseRepack);
             if (rc == 0) {
                 loaded = true;
                 lastError = "";
@@ -200,6 +214,10 @@ public class LlamaHost {
             j.put("ctxSize", activeCtx);
             j.put("batchSize", activeBatch);
             j.put("gpuLayers", activeGpuLayers);
+            j.put("ubatchSize", activeUbatch);
+            j.put("useMmap", activeUseMmap);
+            j.put("useMlock", activeUseMlock);
+            j.put("useRepack", activeUseRepack);
             j.put("temperature", activeTemp);
             j.put("maxTokens", activeMaxTokens);
             j.put("lastError", lastError);
@@ -208,6 +226,9 @@ public class LlamaHost {
         } catch (Exception ignored) {}
         return j.toString();
     }
+
+    public static boolean isLoaded() { return loaded; }
+    public static String modelName() { return activeModelName; }
 
     private static String errorJson(String msg) {
         JSONObject j = new JSONObject();

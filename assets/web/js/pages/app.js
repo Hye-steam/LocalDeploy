@@ -814,14 +814,15 @@
     if (!S.chatMsgs) S.chatMsgs = loadChatMsgs(pal.id);
     const st = settings();
     const cfg = (st.textBackends || []).find((b) => b.name === st.defaultTextBackend) || (st.textBackends || [])[0];
+    const llamaName = (st.llama && (st.llama.modelName || (st.llama.modelPath || '').split('/').pop())) || '';
     const modelName = cfg ? (cfg.model || cfg.name || '未选择模型') : '未配置模型';
+    const modelLabel = modelName === 'local' ? (llamaName || '本地模型 · 未加载') : modelName;
     let html = '<div class="ld-chat">' +
       '<div class="ld-chat-head"><button class="ld-head-menu" data-act="ldMenu" aria-label="菜单">☰</button>' +
-      '<div class="ld-head-main"><div class="ld-head-title">聊天</div><div class="ld-chat-model">' + esc(modelName === 'local' ? '本地模型' : modelName) + '</div></div></div>' +
+      '<div class="ld-head-main"><div class="ld-head-title">聊天</div><div class="ld-chat-model">' + esc(modelLabel) + '</div></div></div>' +
       '<div class="ld-chat-pals">' +
       pals.map((x) => '<button class="ld-pal' + (x.id === pal.id ? ' on' : '') + '" data-act="chatPal" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') +
-      '<button class="ld-pal ghost" data-act="chatNewPal">＋ 新角色</button>' +
-      '<button class="ld-pal ghost" data-act="chatClear">清空</button></div>' +
+      '<button class="ld-pal ghost" data-act="chatNewPal">＋ 新角色</button></div>' +
       '<div class="ld-chat-msgs" id="chatMsgs">';
     if (!S.chatMsgs.length) html += '<div class="ld-chat-empty"><div class="big">💬</div><p>和 ' + esc(pal.name) + ' 聊聊吧</p></div>';
     const ppChat = pocketPrefs();
@@ -982,7 +983,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.7</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.9</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4163,6 +4164,25 @@
     return html;
   }
 
+
+  function ldRecommendModel(rec) {
+    const gb = rec && rec.totalMB ? rec.totalMB / 1024 : 0;
+    const base = 'https://hf-mirror.com/';
+    if (gb >= 11) return { gb, name: 'Huihui-Qwen3-8B-abliterated-v2 Q6_K', size: '6.26 GB', why: '12GB 内存顶配无审查，质量最高',
+      url: base + 'mradermacher/Huihui-Qwen3-8B-abliterated-v2-GGUF/resolve/main/Huihui-Qwen3-8B-abliterated-v2.Q6_K.gguf',
+      file: 'Huihui-Qwen3-8B-abliterated-v2.Q6_K.gguf',
+      vl: '带图片选 Qwen3-VL-8B-Instruct-abliterated Q6_K + mmproj-Q8_0（两个文件）' };
+    if (gb >= 7) return { gb, name: 'Huihui-Qwen3-8B-abliterated-v2 Q4_K_S', size: '4.47 GB', why: '8GB 内存能跑的最强无审查',
+      url: base + 'mradermacher/Huihui-Qwen3-8B-abliterated-v2-GGUF/resolve/main/Huihui-Qwen3-8B-abliterated-v2.Q4_K_S.gguf',
+      file: 'Huihui-Qwen3-8B-abliterated-v2.Q4_K_S.gguf',
+      vl: '带图片选 Qwen3-VL-8B-Instruct-abliterated Q4_K_S + mmproj-Q8_0（两个文件）' };
+    if (gb >= 5) return { gb, name: 'Huihui-Qwen3-4B-abliterated Q4_K_M', size: '约 2.5 GB', why: '6GB 内存最适合的无审查',
+      url: base + 'mradermacher/Huihui-Qwen3-4B-abliterated-GGUF/resolve/main/Huihui-Qwen3-4B-abliterated.Q4_K_M.gguf',
+      file: 'Huihui-Qwen3-4B-abliterated.Q4_K_M.gguf', vl: '' };
+    return { gb, name: 'Qwen3-1.7B-abliterated Q4_K_M', size: '约 1.1 GB', why: '小内存最适合的无审查',
+      url: base + 'mradermacher/Qwen3-1.7B-abliterated-GGUF/resolve/main/Qwen3-1.7B-abliterated.Q4_K_M.gguf',
+      file: 'Qwen3-1.7B-abliterated.Q4_K_M.gguf', vl: '' };
+  }
   function renderEngine() {
     setTopTitle('模型与引擎', false);
     const st = settings();
@@ -4219,6 +4239,13 @@
       const lTemp = st.llama.temperature != null ? st.llama.temperature : rec.temperature;
       const lMaxTok = st.llama.maxTokens != null ? st.llama.maxTokens : rec.maxTokens;
 
+      const ldRec = ldRecommendModel(rec);
+      html += '<div class="card" style="border-color:var(--acc)">' +
+        '<div style="font-weight:700;font-size:15px;margin-bottom:4px">🔍 本机配置检测</div>' +
+        '<div class="sub" style="margin-bottom:8px">' + esc(rec.deviceHint || '未知设备') + '</div>' +
+        '<div style="font-size:14px;margin-bottom:4px">最适合的无审查模型：<b>' + esc(ldRec.name) + '</b>（' + esc(ldRec.size) + '）</div>' +
+        '<div class="sub" style="margin-bottom:10px">' + esc(ldRec.why) + (ldRec.vl ? '。' + esc(ldRec.vl) : '') + '</div>' +
+        '<button class="btn primary sm" data-act="ldRecDownload" data-url="' + esc(ldRec.url) + '" data-file="' + esc(ldRec.file) + '">⬇ 国内镜像下载这个模型</button></div>';
       html += '<div class="ld-add-row">' +
         '<button class="ld-add" data-act="ldAddHF">🤗<span>从 Hugging Face 添加</span><small>国内镜像下载</small></button>' +
         '<button class="ld-add" data-act="llamaPickModel">📂<span>添加本地模型</span><small>选择手机上的 GGUF</small></button>' +
@@ -4674,7 +4701,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.1.7 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.1.9 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -5869,7 +5896,7 @@
     nav: (el) => setView(el.getAttribute('data-view')),
     navChat: () => { S.chatMsgs = null; setView('chat'); },
     chatPal: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; renderChat(); },
-    chatClear: () => { S.chatMsgs = []; saveChatMsgs(); renderChat(); },
+    chatClear: () => { closeOverlay(); S.chatMsgs = []; saveChatMsgs(); renderChat(); },
     chatSend: () => sendChat(),
     chatMic: () => {
       const pp = pocketPrefs();
@@ -5903,10 +5930,12 @@
     },
     ldMenu: () => openOverlay('<div class="grab"></div><div class="ld-menu">' +
       [['chat','💬 聊天'],['pals','✨ Pals'],['engine','▦ 模型'],['bench','◎ 基准测试'],['settings','⚙ 设置'],['about','ⓘ 关于']]
-      .map((x) => '<div class="ld-menu-item" data-act="ldGo" data-view="' + x[0] + '">' + x[1] + '</div>').join('') + '</div>'),
+      .map((x) => '<div class="ld-menu-item" data-act="ldGo" data-view="' + x[0] + '">' + x[1] + '</div>').join('') +
+      '<div class="ld-menu-item" data-act="chatClear">🗑 清空当前对话</div></div>'),
     ldGo: (el) => { closeOverlay(); S.chatMsgs = null; setView(el.getAttribute('data-view')); },
     chatPalGo: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; setView('chat'); },
     benchRun: () => runBench(),
+    ldRecDownload: (el) => startHubDownloadUrl(el.getAttribute('data-url'), el.getAttribute('data-file')),
     ldAdvanced: () => { S.ldAdv = !S.ldAdv; renderSettingsView(); },
     ldToggle: (el) => {
       const k = el.getAttribute('data-key'); const pp = pocketPrefs();

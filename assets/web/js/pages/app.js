@@ -831,7 +831,7 @@
     S.chatMsgs.forEach((m, idx) => {
       const mine = m.role === 'user';
       let bodyHtml;
-      if (!m.content) bodyHtml = '<span class="ld-typing"><i></i><i></i><i></i></span> 正在思考';
+      if (!m.content) bodyHtml = '<span class="ld-typing"><i></i><i></i><i></i></span> ' + (S.thinkMode ? '正在思考' : '生成中');
       else if (!mine && /<think>/.test(m.content)) {
         const tm = m.content.match(/<think>([\s\S]*?)(<\/think>|$)/);
         const think = tm ? tm[1].trim() : '';
@@ -941,13 +941,14 @@
     try {
       const searchCtx = await webSearchContext(text);
       const sysContent = searchCtx ? (pal.prompt + '\n\n' + searchCtx) : pal.prompt;
-      const msgs = [{ role: 'system', content: sysContent }].concat(S.chatMsgs.slice(0, -1).slice(-20));
+      const msgs = [{ role: 'system', content: sysContent }].concat(S.chatMsgs.slice(0, -1).slice(-8));
       const ls = (NS.llama && NS.llama.status) ? NS.llama.status() : null;
       if (ls && ls.running && NS.llama.complete) {
-        const msgs2 = msgs.map((m, i) => (i === msgs.length - 1 && m.role === 'user' && !S.thinkMode)
-          ? { role: m.role, content: m.content + ' /no_think' } : m);
-        const prompt = msgs2.map((m) => '<|im_start|>' + m.role + '\n' + m.content + '<|im_end|>').join('\n') + '\n<|im_start|>assistant\n';
-        let streamed = ''; const t0 = Date.now(); let tFirst = 0; let nTok = 0;
+        const msgs2 = msgs.map((m, i) => (i === msgs.length - 1 && m.role === 'user')
+          ? { role: m.role, content: m.content + (S.thinkMode ? ' /think' : ' /no_think') } : m);
+        const prompt = msgs2.map((m) => '<|im_start|>' + m.role + '\n' + m.content + '<|im_end|>').join('\n') +
+          '\n<|im_start|>assistant\n' + (S.thinkMode ? '<think>\n' : '');
+        let streamed = S.thinkMode ? '<think>\n' : ''; const t0 = Date.now(); let tFirst = 0; let nTok = 0;
         const res = await NS.llama.complete({ prompt, maxTokens: 1024, temperature: 0.7 }, (piece) => {
           streamed += piece; nTok++; if (!tFirst) tFirst = Date.now();
           reply.content = streamed.replace(/<\|im_end\|>[\s\S]*$/, '');
@@ -1020,7 +1021,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.7</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.8</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4757,7 +4758,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.7 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.8 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -5496,6 +5497,18 @@
         return;
       }
       const pp = pocketPrefs();
+      // 加载前按本机配置自动调到最适合的参数
+      try {
+        const rec = (NS.llama.status().recommended) || {};
+        const gb = rec.totalMB ? rec.totalMB / 1024 : 8;
+        lcfg.threads = rec.threads || 6;
+        lcfg.ctxSize = gb >= 11 ? 4096 : gb >= 7 ? 4096 : 2048;
+        lcfg.batchSize = gb >= 7 ? 512 : 256;
+        pp.ubatchSize = gb >= 7 ? 512 : 256;
+        pp.useMmap = true;
+        pp.useMlock = false;
+        const st2 = settings(); st2.llama = lcfg; st2.pocket = pp; NS.store.saveSettings(st2);
+      } catch (e) {}
       const doLoad = () => {
         const ok = NS.llama && NS.llama.start(lcfg.modelPath, {
           threads: lcfg.threads,
@@ -5998,7 +6011,7 @@
         (items.length ? items.map((x, i) => {
           const first = (x.msgs || []).find((m) => m.role === 'user');
           const title = first ? first.content.slice(0, 24) : '新会话';
-          return '<div class="ld-drawer-sess' + (x.cur ? ' cur' : '') + '"><span data-act="ldOpenSession" data-idx="' + i + '" style="flex:1;overflow:hidden;text-overflow:ellipsis">' + esc(title) + '</span>' +
+          return '<div class="ld-drawer-sess' + (x.cur ? ' cur' : '') + '" data-act="ldOpenSession" data-idx="' + i + '"><span style="flex:1;overflow:hidden;text-overflow:ellipsis">' + esc(title) + '</span>' +
             '<button class="ld-sess-del" data-act="ldDelSession" data-idx="' + i + '" aria-label="删除会话">🗑</button></div>';
         }).join('') : '<div class="ld-drawer-day">暂无会话</div>') +
         '</div>');
@@ -6020,7 +6033,15 @@
     ldOpenSession: (el) => {
       const x = (S._drawerSessions || [])[Number(el.getAttribute('data-idx'))];
       closeOverlay();
-      if (x && !x.cur) { S.chatMsgs = x.msgs || []; saveChatMsgs(); }
+      if (x && !x.cur) {
+        try {
+          const key = 'ld_sessions_' + currentPal().id;
+          let arr = JSON.parse(localStorage.getItem(key) || '[]').filter((y) => y.t !== x.t);
+          if (S.chatMsgs && S.chatMsgs.length) arr.unshift({ t: Date.now(), msgs: S.chatMsgs.slice(-100) });
+          localStorage.setItem(key, JSON.stringify(arr.slice(0, 20)));
+        } catch (e) {}
+        S.chatMsgs = x.msgs || []; saveChatMsgs();
+      }
       setView('chat');
     },
     ldGo: (el) => { closeOverlay(); S.chatMsgs = null; setView(el.getAttribute('data-view')); },

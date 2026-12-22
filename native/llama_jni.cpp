@@ -172,11 +172,13 @@ Java_app_novelstudio_LlamaHost_nativeCompleteJson(JNIEnv* env, jclass hostCls, j
     }
     tokens.resize(n_prompt > 0 ? n_prompt : 0);
 
+    g_stop = false;
     llama_memory_clear(llama_get_memory(g_ctx), true);
     llama_batch batch = llama_batch_get_one(tokens.data(), (int32_t)tokens.size());
     if (llama_decode(g_ctx, batch) != 0) {
         return env->NewStringUTF("{\"error\":\"llama_decode prefill 失败\"}");
     }
+    if (g_stop) return env->NewStringUTF("{\"text\":\"\"}");
 
     auto sparams = llama_sampler_chain_default_params();
     llama_sampler* smpl = llama_sampler_chain_init(sparams);
@@ -207,7 +209,6 @@ Java_app_novelstudio_LlamaHost_nativeCompleteJson(JNIEnv* env, jclass hostCls, j
         if (js) { env->CallStaticVoidMethod(hostCls, onTok, js); env->DeleteLocalRef(js); }
         if (env->ExceptionCheck()) env->ExceptionClear();
     };
-    g_stop = false;
     for (int i = 0; i < maxTokens && !g_stop; ++i) {
         llama_token tok = llama_sampler_sample(smpl, g_ctx, -1);
         if (llama_vocab_is_eog(vocab, tok)) break;

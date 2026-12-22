@@ -123,7 +123,7 @@
     drawer: null,
     themeScope: 'book',
     hubMode: 'text',
-    hubMirror: 'huggingface',
+    hubMirror: 'hf-mirror',
     hubQuery: '',
     hubLoading: false,
     hubError: '',
@@ -902,7 +902,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.1</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.1.2</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4139,6 +4139,10 @@
       const lTemp = st.llama.temperature != null ? st.llama.temperature : rec.temperature;
       const lMaxTok = st.llama.maxTokens != null ? st.llama.maxTokens : rec.maxTokens;
 
+      html += '<div class="ld-add-row">' +
+        '<button class="ld-add" data-act="ldAddHF">🤗<span>从 Hugging Face 添加</span><small>国内镜像下载</small></button>' +
+        '<button class="ld-add" data-act="llamaPickModel">📂<span>添加本地模型</span><small>选择手机上的 GGUF</small></button>' +
+        '<button class="ld-add" data-act="ldAddRemote">🌐<span>添加远端模型</span><small>API 接口</small></button></div>';
       html += '<div class="card" style="border-color:var(--acc)">' +
         '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">' +
           '<span class="status-dot ' + (lStatus.running ? 'green' : (lStatus.libAvailable ? 'yellow' : 'red')) + '"></span>' +
@@ -5659,6 +5663,28 @@
     ldGo: (el) => { closeOverlay(); S.chatMsgs = null; setView(el.getAttribute('data-view')); },
     chatPalGo: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; setView('chat'); },
     benchRun: () => runBench(),
+    ldAddHF: () => { S.hubMirror = 'hf-mirror'; S.hubMode = 'text'; S.modelTab = 'hub'; renderEngine(); },
+    ldAddRemote: () => openOverlay('<div class="grab"></div><h3>添加远端模型</h3>' +
+      '<label class="field">名称<input type="text" id="rmName" placeholder="例如：我的 API"></label>' +
+      '<label class="field">接口地址<input type="text" id="rmUrl" placeholder="https://example.com/v1"></label>' +
+      '<label class="field">API Key<input type="password" id="rmKey" placeholder="sk-..."></label>' +
+      '<label class="field">模型名<input type="text" id="rmModel" placeholder="例如：gpt-4o-mini"></label>' +
+      '<div class="actions"><button class="btn primary" data-act="ldSaveRemote">保存并设为默认</button></div>'),
+    ldSaveRemote: () => {
+      const name = (($('rmName') || {}).value || '').trim();
+      const baseUrl = (($('rmUrl') || {}).value || '').trim();
+      const apiKey = (($('rmKey') || {}).value || '').trim();
+      const model = (($('rmModel') || {}).value || '').trim();
+      if (!name || !baseUrl || !model) { NS.toast('名称、接口地址、模型名都要填'); return; }
+      const st = settings();
+      st.textBackends = st.textBackends || [];
+      const exist = st.textBackends.find((b) => b.name === name);
+      if (exist) { exist.baseUrl = baseUrl; exist.apiKey = apiKey; exist.model = model; }
+      else st.textBackends.push({ name, baseUrl, apiKey, model });
+      st.defaultTextBackend = name;
+      NS.store.saveSettings(st);
+      closeOverlay(); NS.toast('远端模型已添加'); renderEngine();
+    },
     chatNewPal: () => openOverlay(
       '<div class="grab"></div><h3>新建角色</h3>' +
       '<label class="field">名字<input type="text" id="palName" placeholder="例如：小雪"></label>' +

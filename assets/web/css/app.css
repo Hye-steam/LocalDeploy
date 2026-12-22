@@ -2623,3 +2623,8 @@ body[data-theme="obsidian_dark"] .cap-marquee-track .mq-copy {
 .ld-item{background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px}
 .ld-item-t{font-size:17px;font-weight:600;margin-bottom:4px}
 .ld-item-s{color:var(--fg2);font-size:14px;line-height:1.6}
+
+.ld-add-row{display:flex;gap:8px;margin-bottom:12px}
+.ld-add{flex:1;background:var(--bg2);border:1px solid var(--line);border-radius:16px;padding:14px 6px;font-size:22px;color:var(--fg);display:flex;flex-direction:column;align-items:center;gap:4px}
+.ld-add span{font-size:13px;font-weight:600}
+.ld-add small{font-size:11px;color:var(--fg3)}

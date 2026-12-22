@@ -778,11 +778,87 @@
       '<div class="scan-card" data-act="' + act + '"><span class="ic">' + icon + '</span><div class="t"><b>' + title + '</b>' + desc + '</div><span>›</span></div>';
     $('main').innerHTML =
       '<div class="h2">模块</div><div class="grouped-list">' +
+      card('navChat', '💬', 'AI 聊天', '本地模型对话 · 角色 Pals') +
       card('navNovel', '📚', '小说创作', books.length + ' 本书 · 角色卡 / 世界书 / 伏笔 / AI 续写') +
       card('navImage', '🎨', '本地生图', 'Local Dream / Kengine · Anima Turbo 等底模') +
       card('navModels', '⚡', '模型管理', '文本模型 / 生图底模 / LoRA 下载与加载') +
       card('navSettings', '⚙️', '设置', '主题 / 续写参数 / 引擎与权限') +
       '</div>';
+  }
+
+
+  // ============================================================ AI 聊天 / Pals（适配 PocketPal 功能）
+  const PAL_PRESETS = [
+    { id: 'assistant', name: '助手', prompt: '你是一个乐于助人的 AI 助手，回答简洁自然，使用简体中文。' },
+    { id: 'vanta', name: 'Vanta', prompt: '你是 Vanta，黑发紫瞳的猫耳女仆助手。说话简短亲切，用简体中文，称呼用户为 Y。' },
+  ];
+  function loadPals() {
+    try {
+      const extra = JSON.parse(localStorage.getItem('ld_pals_v1') || '[]');
+      return PAL_PRESETS.concat(Array.isArray(extra) ? extra : []);
+    } catch (e) { return PAL_PRESETS.slice(); }
+  }
+  function currentPal() {
+    const pals = loadPals();
+    return pals.find((x) => x.id === S.chatPalId) || pals[0];
+  }
+  function loadChatMsgs(palId) {
+    try { return JSON.parse(localStorage.getItem('ld_chat_' + palId) || '[]'); } catch (e) { return []; }
+  }
+  function saveChatMsgs() {
+    try { localStorage.setItem('ld_chat_' + currentPal().id, JSON.stringify(S.chatMsgs.slice(-100))); } catch (e) {}
+  }
+  function renderChat() {
+    setTopTitle('AI 聊天');
+    const pals = loadPals();
+    const pal = currentPal();
+    if (!S.chatMsgs) S.chatMsgs = loadChatMsgs(pal.id);
+    let html = '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px">' +
+      pals.map((x) => '<button class="btn sm' + (x.id === pal.id ? ' primary' : '') + '" data-act="chatPal" data-id="' + esc(x.id) + '">' + esc(x.name) + '</button>').join('') +
+      '<button class="btn sm ghost" data-act="chatNewPal">＋ 新角色</button>' +
+      '<button class="btn sm ghost" data-act="chatClear">清空</button></div>';
+    html += '<div id="chatMsgs">';
+    if (!S.chatMsgs.length) html += '<div class="empty"><div class="big">💬</div><p>和 ' + esc(pal.name) + ' 聊聊吧<br>用的是设置里的默认文本模型，本地模型先在模型页加载</p></div>';
+    for (const m of S.chatMsgs) {
+      const mine = m.role === 'user';
+      html += '<div style="display:flex;justify-content:' + (mine ? 'flex-end' : 'flex-start') + ';margin:6px 0">' +
+        '<div style="max-width:82%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;word-break:break-word;background:' +
+        (mine ? 'var(--acc,#6b5ce7);color:#fff' : 'var(--card,#fff)') + '">' + esc(m.content) + '</div></div>';
+    }
+    html += '</div>';
+    html += '<div class="row" style="gap:6px;margin-top:10px;align-items:flex-end">' +
+      '<textarea id="chatInput" rows="2" placeholder="输入消息…" style="flex:1"></textarea>' +
+      '<button class="btn primary" data-act="chatSend"' + (S.chatBusy ? ' disabled' : '') + '>' + (S.chatBusy ? '生成中' : '发送') + '</button></div>';
+    $('main').innerHTML = html;
+    const box = $('chatMsgs');
+    if (box) box.scrollIntoView(false);
+  }
+  async function sendChat() {
+    const input = $('chatInput');
+    const text = input ? input.value.trim() : '';
+    if (!text || S.chatBusy) return;
+    const pal = currentPal();
+    S.chatMsgs.push({ role: 'user', content: text });
+    S.chatBusy = true;
+    renderChat();
+    const st = settings();
+    const cfg = (st.textBackends || []).find((b) => b.name === st.defaultTextBackend) || (st.textBackends || [])[0];
+    if (!cfg) { S.chatBusy = false; NS.toast('还没有配置文本模型接口'); renderChat(); return; }
+    const backend = NS.textBackend.create(cfg);
+    S.activeBackend = backend;
+    const reply = { role: 'assistant', content: '' };
+    S.chatMsgs.push(reply);
+    try {
+      const msgs = [{ role: 'system', content: pal.prompt }].concat(S.chatMsgs.slice(0, -1).slice(-20));
+      await backend.chat(msgs, { onDelta: (piece) => { reply.content += piece; renderChat(); } });
+      if (!reply.content) reply.content = '（模型没有返回内容）';
+    } catch (e) {
+      reply.content = reply.content || ('出错了：' + (e.message || e));
+    }
+    S.chatBusy = false;
+    S.activeBackend = null;
+    saveChatMsgs();
+    renderChat();
   }
 
   function renderShelf() {
@@ -4432,6 +4508,7 @@
     document.querySelectorAll('#tabbar .tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-view') === S.view));
     renderStatusPill();
     if (S.view === 'home') renderHome();
+    else if (S.view === 'chat') renderChat();
     else if (S.view === 'shelf') renderShelf();
     else if (S.view === 'writing') renderWriting();
     else if (S.view === 'engine') renderEngine();
@@ -5525,6 +5602,27 @@
     },
     scanImport: (el) => { closeOverlay(); scanImportFolder(el.getAttribute('data-path')); },
     nav: (el) => setView(el.getAttribute('data-view')),
+    navChat: () => { S.chatMsgs = null; setView('chat'); },
+    chatPal: (el) => { S.chatPalId = el.getAttribute('data-id'); S.chatMsgs = null; renderChat(); },
+    chatClear: () => { S.chatMsgs = []; saveChatMsgs(); renderChat(); },
+    chatSend: () => sendChat(),
+    chatNewPal: () => openOverlay(
+      '<div class="grab"></div><h3>新建角色</h3>' +
+      '<label class="field">名字<input type="text" id="palName" placeholder="例如：小雪"></label>' +
+      '<label class="field">人设提示词<textarea id="palPrompt" rows="4" placeholder="例如：你是一个温柔的图书管理员，说话轻声细语…"></textarea></label>' +
+      '<div class="actions"><button class="btn primary" data-act="chatSavePal">保存</button></div>'),
+    chatSavePal: () => {
+      const name = ($('palName') || {}).value || '';
+      const prompt = ($('palPrompt') || {}).value || '';
+      if (!name.trim() || !prompt.trim()) { NS.toast('名字和人设都要填'); return; }
+      let extra = [];
+      try { extra = JSON.parse(localStorage.getItem('ld_pals_v1') || '[]'); } catch (e) {}
+      const pal = { id: 'pal_' + Date.now(), name: name.trim(), prompt: prompt.trim() };
+      extra.push(pal);
+      try { localStorage.setItem('ld_pals_v1', JSON.stringify(extra)); } catch (e) {}
+      S.chatPalId = pal.id; S.chatMsgs = null;
+      closeOverlay(); renderChat();
+    },
     navNovel: () => setView('shelf'),
     navImage: () => { S.modelTab = 'image'; setView('engine'); },
     navModels: () => { S.modelTab = 'text'; setView('engine'); },

@@ -815,7 +815,9 @@
     const st = settings();
     const cfg = (st.textBackends || []).find((b) => b.name === st.defaultTextBackend) || (st.textBackends || [])[0];
     const llamaName = (st.llama && (st.llama.modelName || (st.llama.modelPath || '').split('/').pop())) || '';
-    const modelName = cfg ? (cfg.model || cfg.name || '未选择模型') : '未配置模型';
+    const lsHead = (NS.llama && NS.llama.status) ? NS.llama.status() : null;
+    const modelName = (lsHead && lsHead.running && lsHead.modelName) ? lsHead.modelName
+      : (cfg ? (cfg.model || cfg.name || '未选择模型') : '本地模型 · 未加载');
     const modelLabel = modelName === 'local' ? (llamaName || '本地模型 · 未加载') : modelName;
     let html = '<div class="ld-chat">' +
       '<div class="ld-chat-head"><button class="ld-head-menu" data-act="ldMenu" aria-label="菜单">☰</button>' +
@@ -915,8 +917,9 @@
     renderChat();
     const st = settings();
     const cfg = (st.textBackends || []).find((b) => b.name === st.defaultTextBackend) || (st.textBackends || [])[0];
-    if (!cfg) { S.chatBusy = false; NS.toast('还没有配置文本模型接口'); renderChat(); return; }
-    const backend = NS.textBackend.create(cfg);
+    const ls0 = (NS.llama && NS.llama.status) ? NS.llama.status() : null;
+    if (!cfg && !(ls0 && ls0.running)) { S.chatBusy = false; NS.toast('先在模型页选择并加载本地模型'); renderChat(); return; }
+    const backend = cfg ? NS.textBackend.create(cfg) : null;
     S.activeBackend = backend;
     const reply = { role: 'assistant', content: '' };
     S.chatMsgs.push(reply);
@@ -991,7 +994,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.0</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.1</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -4278,6 +4281,25 @@
             '<button class="btn ghost sm" data-act="llamaPickModel">📂 选择本地 GGUF</button>' +
             '<button class="btn ghost sm" data-act="llamaScanLocal">🔍 扫描手机上的 GGUF</button>' +
           '</div>' +
+          (() => {
+            let installed = [];
+            try {
+              installed = (NS.fs.list('/sdcard/NovelStudio/models') || [])
+                .filter((e) => !e.isDir && /\.gguf$/i.test(e.name) && !/mmproj/i.test(e.name));
+            } catch (_) {}
+            if (!installed.length) return '';
+            return '<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px">' +
+              '<div class="muted" style="font-size:11px;margin-bottom:6px">已安装的模型，点选后加载</div>' +
+              installed.map((f) => {
+                const path = '/sdcard/NovelStudio/models/' + f.name;
+                const sz = f.size > 0 ? (f.size >= 1073741824 ? (f.size / 1073741824).toFixed(2) + ' GB' : (f.size / 1048576).toFixed(0) + ' MB') : '';
+                const cur = lPath === path;
+                return '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)">' +
+                  '<div style="flex:1;min-width:0"><div style="font-size:11.5px;font-weight:600;word-break:break-all">' + esc(f.name) + '</div>' +
+                  '<div class="muted" style="font-size:10.5px">' + esc(sz) + (cur ? ' · 当前选择' : '') + '</div></div>' +
+                  '<button class="btn ' + (cur ? 'ghost' : 'primary') + ' sm" data-act="llamaUseScanned" data-path="' + esc(path) + '" data-name="' + esc(f.name) + '" style="padding:3px 10px;font-size:11px;flex-shrink:0">' + (cur ? '已选' : '选择') + '</button></div>';
+              }).join('') + '</div>';
+          })() +
           ((S.llamaScanResults && S.llamaScanResults.length)
             ? '<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px">' +
                 '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">' +
@@ -4709,7 +4731,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.0 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.1 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {

@@ -5,17 +5,8 @@
 
   const DEFAULT_SETTINGS = {
     textBackends: [
-      {
-        name: '本地 llama.cpp',
-        baseUrl: 'http://127.0.0.1:8080/v1',
-        apiKey: '',
-        model: 'local',
-        contextWindow: 8192,
-        temperature: 0.8,
-        maxTokens: 1500,
-      },
     ],
-    defaultTextBackend: '本地 llama.cpp',
+    defaultTextBackend: '',
     defaultRatio: '3:4',
     theme: 'editorial_sage',
     dailyTarget: 4000,
@@ -47,9 +38,9 @@
     }
     // 旧版默认 DeepSeek 预置：没填 Key 就移除，默认切到本地
     if (Array.isArray(merged.textBackends)) {
-      merged.textBackends = merged.textBackends.filter((b) => !(b && b.name === 'DeepSeek' && !b.apiKey));
+      merged.textBackends = merged.textBackends.filter((b) => !(b && ((b.name === 'DeepSeek' && !b.apiKey) || (b.name === '本地 llama.cpp' && /127\.0\.0\.1:8080/.test(b.baseUrl || '')))));
       if (!merged.textBackends.some((b) => b.name === merged.defaultTextBackend)) {
-        merged.defaultTextBackend = merged.textBackends.length ? merged.textBackends[0].name : '';
+        merged.defaultTextBackend = '';
       }
     }
     return merged;

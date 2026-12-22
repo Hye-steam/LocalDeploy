@@ -1,0 +1,202 @@
+/* ============================================================
+   写作台 — 方案 C 轻盈编辑卡片 + 悬浮创作胶囊坞 + 方案 B 审稿对比
+   ============================================================ */
+.writing-nav { margin: 2px 0 10px; }
+
+.editor-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 12px 15px 16px;
+  min-height: calc(100vh - 220px);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.035);
+}
+.chapter-title-input {
+  width: 100%; background: transparent; border: none;
+  font-family: var(--font-head); font-size: 16px; font-weight: 600;
+  color: var(--fg2); padding: 0 0 2px; outline: none;
+}
+.chapter-title-input::placeholder { color: var(--fg3); }
+.writing-metrics {
+  display: flex; gap: 10px; font-size: 11px; color: var(--fg3);
+  margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+  align-items: center; flex-wrap: wrap;
+}
+.writing-metrics b { color: var(--fg2); font-weight: 600; }
+
+/* 实时触发标签条（角色 + 伏笔） */
+.trigger-strip {
+  display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--line);
+}
+.trig-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  background: var(--acc-soft); color: var(--acc); border: none;
+}
+.trig-chip.amber { background: var(--amber-soft); color: var(--amber); }
+.trig-chip:active { opacity: .75; }
+
+#editor {
+  width: 100%; min-height: 62vh; resize: none; overflow: hidden;
+  background: transparent; border: none; padding: 4px 0 24px;
+  line-height: 1.9; font-size: 16.5px; color: var(--fg);
+  font-family: var(--font-prose); caret-color: var(--acc);
+}
+#editor::placeholder { color: var(--fg3); }
+
+/* 底部悬浮创作胶囊坞（无标点栏） */
+.writing-dock-wrap {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  padding: 6px 14px calc(12px + env(safe-area-inset-bottom));
+  pointer-events: none; z-index: 25;
+  display: flex; flex-direction: column; align-items: center; gap: 7px;
+}
+.writing-util-bar {
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 8px;
+  background: var(--dock-bg); border: 1px solid var(--line);
+  border-radius: 999px; padding: 4px 8px;
+  box-shadow: 0 3px 12px rgba(0,0,0,0.07);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+.util-pill {
+  border: none; background: transparent; color: var(--fg2);
+  font-size: 12.5px; font-weight: 500; padding: 5px 11px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.util-pill:active { background: var(--acc-soft); color: var(--acc); }
+body.immersive-writing .writing-util-bar { display: none; }
+.writing-dock {
+  pointer-events: auto; width: 100%; max-width: 440px;
+  background: var(--dock-bg); border: 1px solid var(--line);
+  border-radius: 999px; padding: 6px 8px;
+  display: flex; align-items: center; justify-content: space-around;
+  box-shadow: var(--dock-shadow);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+}
+.dock-btn {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; padding: 5px 2px; border: none; background: transparent;
+  color: var(--fg2); font-size: 11px; font-weight: 500; border-radius: 999px;
+}
+.dock-btn .dic { font-size: 18px; line-height: 1.1; }
+.dock-btn.primary-act { color: var(--acc); font-weight: 600; }
+.dock-btn:active { background: var(--acc-soft); color: var(--acc); }
+
+/* 方案 B 风格审稿/续写对比卡片 */
+.diff-card {
+  background: var(--bg2); border: 1px solid var(--line);
+  border-radius: var(--r-s); padding: 12px; margin-bottom: 10px;
+}
+.diff-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 390px) { .diff-grid { grid-template-columns: 1fr; } }
+.diff-col {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+  padding: 9px 10px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap;
+}
+.diff-col.rev { border-color: var(--acc); background: var(--acc-soft); }
+.diff-label { font-size: 11px; font-weight: 600; color: var(--fg3); margin-bottom: 4px; }
+.diff-col.rev .diff-label { color: var(--acc); }
+
+/* 章节抽屉 */
+.drawer-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .48); z-index: 40; }
+.drawer {
+  position: fixed; top: 0; bottom: 0; left: 0; width: 84%; max-width: 360px;
+  background: var(--bg); z-index: 41; display: flex; flex-direction: column;
+  border-right: 1px solid var(--line2); box-shadow: 10px 0 30px rgba(0, 0, 0, .35);
+}
+.drawer .dh { padding: 18px 16px 12px; border-bottom: 1px solid var(--line); }
+.drawer .dh .t { font-family: var(--font-head); font-size: 18px; font-weight: 700; }
+.drawer .dh .s { color: var(--fg3); font-size: 12px; margin-top: 4px; }
+.drawer .list { flex: 1; overflow-y: auto; padding: 8px; }
+.chapter-row { display: flex; align-items: center; gap: 10px; padding: 10px 6px 10px 10px; border-radius: var(--r-s); }
+.chapter-row:active { background: var(--bg3); }
+.chapter-row.active { background: var(--acc-soft); }
+.chapter-row .num {
+  width: 28px; height: 28px; border-radius: 8px; background: var(--bg3);
+  color: var(--fg2); font-size: 12px; display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0; font-weight: 600;
+}
+.chapter-row.active .num { background: var(--acc); color: var(--acc-fg); }
+.chapter-row .nm { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chapter-row .wc { font-size: 11px; color: var(--fg3); flex-shrink: 0; }
+.drawer .df { padding: 10px 16px 16px; border-top: 1px solid var(--line); }
+.drawer .df .btn { width: 100%; }
+
+/* 书架 */
+.shelf-top { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; }
+.search-box {
+  flex: 1; display: flex; align-items: center; gap: 8px;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px;
+}
+.search-box input { flex: 1; background: transparent; border: none; padding: 0; font-size: 14px; outline: none; }
+.search-box .ic { color: var(--fg3); }
+.book-row {
+  display: flex; gap: 12px; padding: 12px; background: var(--bg2);
+  border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 10px; align-items: center;
+}
+.book-row:active { background: var(--bg3); }
+.book-row .cov {
+  width: 52px; height: 72px; border-radius: 10px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-head); font-weight: 700; font-size: 19px; color: #fff;
+  text-align: center; line-height: 1.2; padding: 4px; overflow: hidden;
+}
+.book-row .inf { flex: 1; min-width: 0; }
+.book-row .inf .t { font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-row .inf .m { color: var(--fg3); font-size: 12px; margin-top: 4px; }
+.book-row .inf .p { margin-top: 6px; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--fg2); }
+.book-row .inf .p .bar { flex: 1; height: 4px; background: var(--bg3); border-radius: 2px; overflow: hidden; }
+.book-row .inf .p .bar i { display: block; height: 100%; background: var(--acc); }
+.scan-card {
+  border: 1px dashed var(--line2); border-radius: var(--r); padding: 13px 14px;
+  display: flex; align-items: center; gap: 12px; color: var(--fg2); margin-bottom: 10px; background: var(--bg2);
+}
+.scan-card .ic { font-size: 20px; }
+.scan-card .t { flex: 1; font-size: 13px; line-height: 1.45; }
+.scan-card .t b { color: var(--fg); display: block; font-size: 14px; }
+
+/* 设定集 & 伏笔卡片 */
+.setting-card {
+  background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r);
+  padding: 13px 14px; margin-bottom: 9px; display: flex; align-items: center; gap: 12px;
+}
+.setting-card:active { background: var(--bg3); }
+.setting-card .av {
+  width: 40px; height: 40px; border-radius: 12px; background: var(--acc-soft);
+  color: var(--acc); display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 16px; flex-shrink: 0;
+}
+.setting-card .av.amber { background: var(--amber-soft); color: var(--amber); }
+.setting-card .inf { flex: 1; min-width: 0; }
+.setting-card .inf .t { font-weight: 600; }
+.setting-card .inf .s { color: var(--fg3); font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setting-card .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--acc-soft); color: var(--acc); flex-shrink: 0; }
+.setting-card .tag.done { background: var(--bg3); color: var(--fg3); }
+
+/* 增大章节删除按钮触控热区至 40x40px */
+.del-ch {
+  color: var(--fg3); font-size: 16px; min-width: 40px; height: 40px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 10px; flex-shrink: 0;
+}
+.del-ch:active { color: var(--bad); background: rgba(220, 38, 38, .14); }
+
+/* 书架导入分组卡片（告别碎裂虚线框） */
+.grouped-list {
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.03);
+  margin-bottom: 12px;
+}
+.grouped-list .scan-card {
+  border: none; border-radius: 0; margin: 0; background: transparent;
+  padding: 13px 15px; border-bottom: 1px solid var(--line);
+}
+.grouped-list .scan-card:last-child { border-bottom: none; }
+.grouped-list .scan-card:active { background: var(--bg3); }

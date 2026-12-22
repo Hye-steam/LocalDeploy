@@ -1,0 +1,78 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.novelstudio'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'app.novelstudio'
+        minSdk 26
+        targetSdk 34
+        versionCode 40
+        versionName '0.3.10'
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    // 直接复用现有目录结构，避免搬动本地 qnnlibs / cvtbase / .so
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['../src']
+            res.srcDirs = ['../res']
+            assets.srcDirs = ['../assets']
+            jniLibs.srcDirs = ['../lib']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}']
+        }
+    }
+
+    signingConfigs {
+        release {
+            def ks = file('../signing.jks')
+            if (ks.exists()) {
+                storeFile ks
+                storePassword 'novelstudio'
+                keyAlias 'novelstudio'
+                keyPassword 'novelstudio'
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (file('../signing.jks').exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'com.google.mlkit:translate:17.0.3'
+}

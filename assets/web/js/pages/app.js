@@ -98,7 +98,7 @@
   ];
 
   const S = {
-    view: 'shelf',
+    view: 'home',
     book: null,
     chapter: null,
     chapters: [],
@@ -387,7 +387,7 @@
       const ic = btn.querySelector('.ic');
       if (ic && navMap[v] && NS.themeIcons) ic.innerHTML = NS.themeIcons.svg(navMap[v], th.id);
     });
-    if (S.view === 'shelf') setTopTitle(renderBrandTitle(th.id, false), true);
+    if (S.view === 'shelf' || S.view === 'home') setTopTitle(renderBrandTitle(th.id, false), true);
   }
 
   // ============================================================ 路由 / 顶栏 / 动态状态胶囊
@@ -645,7 +645,7 @@
         return true;
       }
       if (S.view === 'writing') { flushEditor(); setView('shelf'); return true; }
-      if (S.view !== 'shelf') { setView('shelf'); return true; }
+      if (S.view !== 'home') { setView('home'); return true; }
     } catch (err) {
       if (S.view === 'writing' && S.immersive) {
         S.immersive = false;
@@ -768,6 +768,21 @@
       if (onDone) onDone(found);
     }
     step();
+  }
+
+
+  function renderHome() {
+    setTopTitle(renderBrandTitle(activeThemeId(), false), true);
+    const books = NS.store.listBooks();
+    const card = (act, icon, title, desc) =>
+      '<div class="scan-card" data-act="' + act + '"><span class="ic">' + icon + '</span><div class="t"><b>' + title + '</b>' + desc + '</div><span>›</span></div>';
+    $('main').innerHTML =
+      '<div class="h2">模块</div><div class="grouped-list">' +
+      card('navNovel', '📚', '小说创作', books.length + ' 本书 · 角色卡 / 世界书 / 伏笔 / AI 续写') +
+      card('navImage', '🎨', '本地生图', 'Local Dream / Kengine · Anima Turbo 等底模') +
+      card('navModels', '⚡', '模型管理', '文本模型 / 生图底模 / LoRA 下载与加载') +
+      card('navSettings', '⚙️', '设置', '主题 / 续写参数 / 引擎与权限') +
+      '</div>';
   }
 
   function renderShelf() {
@@ -4416,7 +4431,8 @@
     if (tabbar) tabbar.classList.toggle('hidden', S.view === 'writing');
     document.querySelectorAll('#tabbar .tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-view') === S.view));
     renderStatusPill();
-    if (S.view === 'shelf') renderShelf();
+    if (S.view === 'home') renderHome();
+    else if (S.view === 'shelf') renderShelf();
     else if (S.view === 'writing') renderWriting();
     else if (S.view === 'engine') renderEngine();
     else if (S.view === 'settings') renderSettingsView();
@@ -5509,6 +5525,10 @@
     },
     scanImport: (el) => { closeOverlay(); scanImportFolder(el.getAttribute('data-path')); },
     nav: (el) => setView(el.getAttribute('data-view')),
+    navNovel: () => setView('shelf'),
+    navImage: () => { S.modelTab = 'image'; setView('engine'); },
+    navModels: () => { S.modelTab = 'text'; setView('engine'); },
+    navSettings: () => setView('settings'),
     newBook: () => {
       const themeOpts = '<option value="">跟随全局默认</option>' + THEMES.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
       openOverlay('<div class="grab"></div><h3>新建书</h3>' +

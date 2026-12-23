@@ -45,9 +45,9 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('**/*.gradle*') }}
       - name: Build APK
-        run: cd android && ./gradlew assembleProdRelease --no-daemon --parallel --max-workers=4
+        run: cd android && ./gradlew assembleProdRelease --no-daemon --max-workers=2
         env:
-          NODE_OPTIONS: --max-old-space-size=8192
+          NODE_OPTIONS: --max-old-space-size=4096
       - uses: actions/upload-artifact@v4
         with:
           name: LocalDeploy-v0.1.0

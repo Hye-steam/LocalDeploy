@@ -9,13 +9,13 @@ jobs:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.3.1
         with:
-          tool-cache: false
+          tool-cache: true
           android: false
           dotnet: true
           haskell: true
           large-packages: true
           docker-images: true
-          swap-storage: true
+          swap-storage: false
       - uses: actions/checkout@v4
         with:
           repository: a-ghorbani/pocketpal-ai
@@ -38,16 +38,47 @@ jobs:
           sed -i '/apply plugin: "com.google.gms.google-services"/d' android/app/build.gradle
       - name: Install deps
         run: npm install --legacy-peer-deps
-      - uses: actions/cache@v4
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('**/*.gradle*') }}
+          restore-keys: |
+            gradle-
+      - name: Restore build intermediates
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            android/app/build
+            android/build
+            node_modules/*/android/build
+          key: intermediates-${{ github.run_id }}
+          restore-keys: |
+            intermediates-
+      - name: Disk and memory before build
+        run: df -h; free -m
+      - name: Bundle JS first
+        run: cd android && ./gradlew :app:createBundleProdReleaseJsAndAssets --no-daemon --max-workers=2
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
       - name: Build APK
         run: cd android && ./gradlew assembleProdRelease --no-daemon --max-workers=2
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+      - name: Save build intermediates
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            android/app/build
+            android/build
+            node_modules/*/android/build
+          key: intermediates-${{ github.run_id }}
+      - name: Disk and memory after build
+        if: always()
+        run: df -h; free -m; ls -lh android/app/build/outputs/apk/prod/release/ || true
       - uses: actions/upload-artifact@v4
         with:
           name: LocalDeploy-v0.1.0

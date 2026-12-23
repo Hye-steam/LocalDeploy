@@ -39,9 +39,9 @@ jobs:
         run: npm install --legacy-peer-deps
       - name: Build APK
         run: cd android && ./gradlew assembleProdRelease --no-daemon
-          env:
+        env:
           NODE_OPTIONS: --max-old-space-size=8192
-    - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: LocalDeploy-v0.1.0
           path: android/app/build/outputs/apk/prod/release/*.apk

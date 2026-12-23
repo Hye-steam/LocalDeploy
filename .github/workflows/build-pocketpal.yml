@@ -4,6 +4,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.3.1
@@ -37,8 +38,14 @@ jobs:
           sed -i '/apply plugin: "com.google.gms.google-services"/d' android/app/build.gradle
       - name: Install deps
         run: npm install --legacy-peer-deps
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('**/*.gradle*') }}
       - name: Build APK
-        run: cd android && ./gradlew assembleProdRelease --no-daemon
+        run: cd android && ./gradlew assembleProdRelease --no-daemon --parallel --max-workers=4
         env:
           NODE_OPTIONS: --max-old-space-size=8192
       - uses: actions/upload-artifact@v4

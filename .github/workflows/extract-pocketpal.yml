@@ -1,6 +1,11 @@
 name: extract-pocketpal-temp
 on:
   workflow_dispatch:
+  push:
+    branches: [pocketpal-base]
+    paths:
+      - 'localdeploy-v020-src.tar.gz'
+      - '.github/workflows/extract-pocketpal.yml'
 permissions:
   contents: write
 jobs:
@@ -14,6 +19,7 @@ jobs:
       - name: Extract source package to branch root
         run: |
           set -eux
+          if [ ! -f localdeploy-v020-src.tar.gz ]; then echo 'already extracted'; exit 0; fi
           ls -lh
           tar tzf localdeploy-v020-src.tar.gz | head -n 100
           rm -rf /tmp/src

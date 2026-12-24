@@ -1,0 +1,38 @@
+name: extract-pocketpal-temp
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: pocketpal-base
+          fetch-depth: 0
+      - name: Extract source package to branch root
+        run: |
+          set -eux
+          ls -lh
+          tar tzf localdeploy-v020-src.tar.gz | head -n 100
+          rm -rf /tmp/src
+          mkdir -p /tmp/src
+          tar xzf localdeploy-v020-src.tar.gz -C /tmp/src
+          ls -la /tmp/src
+          count=$(find /tmp/src -mindepth 1 -maxdepth 1 | wc -l)
+          first=$(find /tmp/src -mindepth 1 -maxdepth 1 -print -quit)
+          if [ "$count" -eq 1 ] && [ -d "$first" ]; then src="$first"; else src=/tmp/src; fi
+          echo "SRC=$src"
+          ls -la "$src"
+          rm -rf "$src/.git"
+          cp -a "$src"/. .
+          mkdir -p .github/workflows
+          cp -f build-v020.yml .github/workflows/build-pocketpal.yml
+          rm -f localdeploy-v020-src.tar.gz build-v020.yml .github/workflows/extract-pocketpal.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short | head -n 200
+          git commit -m "导入 v0.2.0 源码包到 pocketpal-base 根目录"
+          git push origin HEAD:pocketpal-base

@@ -1,0 +1,120 @@
+name: Build LocalDeploy PocketPal base
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+      - uses: actions/checkout@v4
+        with:
+          repository: a-ghorbani/pocketpal-ai
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Patch to LocalDeploy
+        run: |
+          sed -i 's/>PocketPal</>LocalDeploy</' android/app/src/main/res/values/strings.xml
+          sed -i 's/"displayName": "PocketPal"/"displayName": "LocalDeploy"/' app.json
+          sed -i 's/applicationId "com.pocketpalai"/applicationId "app.localdeploy"/' android/app/build.gradle
+          sed -i 's/versionCode 163/versionCode 1/; s/versionName "1.25.1"/versionName "0.1.0"/' android/app/build.gradle
+          sed -i 's/compileSdkVersion = 37/compileSdkVersion = 36/' android/build.gradle
+          sed -i 's/abiFilters "arm64-v8a", "x86_64"/abiFilters "arm64-v8a"/' android/app/build.gradle
+          sed -i 's/reactNativeArchitectures=arm64-v8a,x86_64/reactNativeArchitectures=arm64-v8a/' android/gradle.properties
+      - name: Create dummy google-services.json
+        run: |
+          cat > android/app/google-services.json << 'EOL'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "dummy-project-for-ci",
+              "storage_bucket": "dummy-project-for-ci.appspot.com"
+            },
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                "android_client_info": {
+                  "package_name": "app.localdeploy"
+                }
+              },
+              "api_key": [{
+                "current_key": "dummy-api-key-for-ci-builds"
+              }]
+            }]
+          }
+          EOL
+      - name: Create dummy .env
+        run: |
+          cat > .env << 'EOL'
+          FIREBASE_FUNCTIONS_URL=https://dummy-firebase-url.com
+          SUPABASE_URL=https://dummy-supabase-url.supabase.co
+          SUPABASE_ANON_KEY=dummy-anon-key-for-ci-builds
+          PALSHUB_API_BASE_URL=https://dummy-palshub-api.com
+          APP_URL=pocketpal://app
+          ENABLE_PALSHUB_INTEGRATION=true
+          ENABLE_AUTHENTICATION=true
+          ENABLE_OFFLINE_MODE=true
+          GOOGLE_IOS_CLIENT_ID=dummy-ios-client-id.apps.googleusercontent.com
+          GOOGLE_WEB_CLIENT_ID=dummy-web-client-id.apps.googleusercontent.com
+          EOL
+      - name: Install deps
+        run: npm install --legacy-peer-deps
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('**/*.gradle*') }}
+          restore-keys: |
+            gradle-
+      - name: Restore build intermediates
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            android/app/build
+            android/build
+            node_modules/*/android/build
+          key: intermediates-v2-${{ github.run_id }}
+          restore-keys: |
+            intermediates-v2-
+      - name: Disk and memory before build
+        run: df -h; free -m
+      - name: Bundle JS first
+        run: cd android && ./gradlew :app:createBundleProdReleaseJsAndAssets --no-daemon --max-workers=2
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - name: Build APK
+        run: cd android && ./gradlew assembleProdRelease --no-daemon --max-workers=2
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - name: Save build intermediates
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            android/app/build
+            android/build
+            node_modules/*/android/build
+          key: intermediates-v2-${{ github.run_id }}
+      - name: Disk and memory after build
+        if: always()
+        run: df -h; free -m; ls -lh android/app/build/outputs/apk/prod/release/ || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalDeploy-v0.1.0
+          path: android/app/build/outputs/apk/prod/release/*.apk

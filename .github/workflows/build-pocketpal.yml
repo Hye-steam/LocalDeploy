@@ -35,7 +35,42 @@ jobs:
           sed -i 's/compileSdkVersion = 37/compileSdkVersion = 36/' android/build.gradle
           sed -i 's/abiFilters "arm64-v8a", "x86_64"/abiFilters "arm64-v8a"/' android/app/build.gradle
           sed -i 's/reactNativeArchitectures=arm64-v8a,x86_64/reactNativeArchitectures=arm64-v8a/' android/gradle.properties
-          sed -i '/apply plugin: "com.google.gms.google-services"/d' android/app/build.gradle
+      - name: Create dummy google-services.json
+        run: |
+          cat > android/app/google-services.json << 'EOL'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "dummy-project-for-ci",
+              "storage_bucket": "dummy-project-for-ci.appspot.com"
+            },
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                "android_client_info": {
+                  "package_name": "app.localdeploy"
+                }
+              },
+              "api_key": [{
+                "current_key": "dummy-api-key-for-ci-builds"
+              }]
+            }]
+          }
+          EOL
+      - name: Create dummy .env
+        run: |
+          cat > .env << 'EOL'
+          FIREBASE_FUNCTIONS_URL=https://dummy-firebase-url.com
+          SUPABASE_URL=https://dummy-supabase-url.supabase.co
+          SUPABASE_ANON_KEY=dummy-anon-key-for-ci-builds
+          PALSHUB_API_BASE_URL=https://dummy-palshub-api.com
+          APP_URL=pocketpal://app
+          ENABLE_PALSHUB_INTEGRATION=true
+          ENABLE_AUTHENTICATION=true
+          ENABLE_OFFLINE_MODE=true
+          GOOGLE_IOS_CLIENT_ID=dummy-ios-client-id.apps.googleusercontent.com
+          GOOGLE_WEB_CLIENT_ID=dummy-web-client-id.apps.googleusercontent.com
+          EOL
       - name: Install deps
         run: npm install --legacy-peer-deps
       - name: Restore Gradle cache
@@ -54,9 +89,9 @@ jobs:
             android/app/build
             android/build
             node_modules/*/android/build
-          key: intermediates-${{ github.run_id }}
+          key: intermediates-v2-${{ github.run_id }}
           restore-keys: |
-            intermediates-
+            intermediates-v2-
       - name: Disk and memory before build
         run: df -h; free -m
       - name: Bundle JS first
@@ -75,7 +110,7 @@ jobs:
             android/app/build
             android/build
             node_modules/*/android/build
-          key: intermediates-${{ github.run_id }}
+          key: intermediates-v2-${{ github.run_id }}
       - name: Disk and memory after build
         if: always()
         run: df -h; free -m; ls -lh android/app/build/outputs/apk/prod/release/ || true

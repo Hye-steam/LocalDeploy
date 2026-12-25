@@ -83,6 +83,16 @@ export const MODEL_LIST_VERSION = 15;
 
 export const THREAD_DEFAULT_VERSION = 2;
 
+// Defer non-critical startup work until after first screen / idle. Guarded:
+// requestIdleCallback may be absent in test environments.
+const scheduleAfterFirstScreen = (callback: () => void) => {
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(callback);
+  } else {
+    setTimeout(callback, 0);
+  }
+};
+
 import {
   getHFDefaultSettings,
   getLocalModelDefaultSettings,
@@ -391,10 +401,14 @@ class ModelStore {
         'pendingProjectionCleanupIds',
       ],
       storage: AsyncStorage,
-    }).then(async () => {
-      await this.initializeThreadCount();
-      this.initializeStore();
-    });
+    })
+      .then(async () => {
+        await this.initializeThreadCount();
+        await this.initializeStore();
+      })
+      .catch(error => {
+        console.warn('[ModelStore] initialization failed:', error);
+      });
 
     this.setupAppStateListener();
 
@@ -1002,7 +1016,9 @@ class ModelStore {
 
     // Apply the bundled offline floor immediately (no network) so the list is
     // never empty while a slow rules fetch is in flight, then merge/reconcile.
-    const presets = await this.resolvePresets();
+    // VL preset is reconciled after first screen (see below), so the
+    // initial preset list excludes it (v0.2.0 startup isolation).
+    const presets = await this.resolvePresets(false);
 
     if (storedVersion < MODEL_LIST_VERSION) {
       await this.mergeModelLists(presets);
@@ -1029,6 +1045,22 @@ class ModelStore {
     // Upgrade past the bundled floor to the online rules override in the
     // background; reconcile (id-keyed, dedup) folds in any newer set.
     this.upgradeToFetchedRules();
+
+    // Deferred VL reconcile: re-resolve the full preset set (including the
+    // Qwen3-VL preset on high/flagship tiers) after interactions settle and
+    // reconcile it in. Full-set reconcile is required — reconcilePresets
+    // prunes rule stubs missing from the fresh set, so a VL-only list would
+    // wrongly prune every other preset. Guarded so it can never crash start.
+    scheduleAfterFirstScreen(() => {
+      (async () => {
+        try {
+          const presetsWithVl = await this.resolvePresets(true);
+          this.reconcilePresets(presetsWithVl);
+        } catch (error) {
+          console.warn('[ModelStore] deferred VL reconcile failed:', error);
+        }
+      })().catch(() => {});
+    });
 
     await this.initializeGpuSettings(); // Should be awaited to ensure GPU settings are applied before initializing context
 
@@ -1127,6 +1159,7 @@ class ModelStore {
   resolvePresetModels = (
     rules: DeviceRules,
     signals: DeviceSignals,
+    includeVlPreset: boolean = true,
   ): Model[] => {
     const tier = classify(
       signals,
@@ -1171,7 +1204,7 @@ class ModelStore {
     // flagship devices, so it joins the preset list only on those tiers.
     // Marked isRulePreset like the rule candidates so reconcile prunes it
     // if the device re-tiers down before download.
-    if (tier === 'high' || tier === 'flagship') {
+    if (includeVlPreset && (tier === 'high' || tier === 'flagship')) {
       for (const model of [
         QWEN3_VL_8B_ABLITERATED_MODEL,
         QWEN3_VL_8B_ABLITERATED_MMPROJ_MODEL,
@@ -1189,7 +1222,9 @@ class ModelStore {
   // populates the model list immediately on first launch so a slow or hanging
   // rules fetch can never leave the list empty. The fetched online override is
   // applied afterwards by upgradeToFetchedRules (fire-and-forget).
-  private resolvePresets = async (): Promise<Model[]> => {
+  private resolvePresets = async (
+    includeVlPreset: boolean = true,
+  ): Promise<Model[]> => {
     try {
       const signals = await readDeviceSignals();
       const bundledRaw = Platform.OS === 'ios' ? iosRulesRaw : androidRulesRaw;
@@ -1203,7 +1238,7 @@ class ModelStore {
         this.deviceTier = tier;
         this.rulesVersion = rules.rulesVersion;
       });
-      return this.resolvePresetModels(rules, signals);
+      return this.resolvePresetModels(rules, signals, includeVlPreset);
     } catch (error) {
       console.warn('[ModelStore] preset resolution failed:', error);
       return [];

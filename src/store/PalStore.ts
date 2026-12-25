@@ -52,6 +52,16 @@ const LOOKIE_SEEDED_KEY = 'PalStore.builtin.Lookie.seeded';
 const PIP_SEEDED_KEY = 'PalStore.builtin.Pip.seeded';
 const VANTA_SEEDED_KEY = 'PalStore.builtin.Vanta.seeded';
 
+// Defer non-critical seeding until after first screen / idle. Guarded:
+// requestIdleCallback may be absent in test environments.
+const scheduleAfterFirstScreen = (callback: () => void) => {
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(callback);
+  } else {
+    setTimeout(callback, 0);
+  }
+};
+
 interface CreatorUpdateContext {
   fresh: Pal;
   current: Pal;
@@ -161,8 +171,14 @@ class PalStore {
       // Initialize Pip pal (idempotent — see initializePipPal).
       await this.initializePipPal();
 
-      // Initialize Vanta pal (idempotent — see initializeVantaPal).
-      await this.initializeVantaPal();
+      // Initialize Vanta pal after first screen / interactions settle
+      // (idempotent — see initializeVantaPal). Deferred + guarded so a
+      // seeding failure can never take down startup (v0.2.0 isolation).
+      scheduleAfterFirstScreen(() => {
+        this.initializeVantaPal().catch(error => {
+          console.warn('[PalStore] Vanta seeding failed:', error);
+        });
+      });
 
       // Register talent engines (idempotent)
       registerDefaultTalents();

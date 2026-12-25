@@ -52,7 +52,6 @@ import {
 import {
   ChatScreen,
   ModelsScreen,
-  NovelScreen,
   SettingsScreen,
   BenchmarkScreen,
   AboutScreen,
@@ -72,6 +71,11 @@ if (__E2E__) {
 }
 
 const Drawer = createDrawerNavigator();
+
+// NovelScreen (WebView + nativeShim) is loaded lazily on first navigation
+// so its module graph stays out of the startup path (v0.2.0 crash isolation).
+const getNovelScreen = () =>
+  gestureHandlerRootHOC(require('./src/screens/NovelScreen').NovelScreen);
 
 const screenWidth = Dimensions.get('window').width;
 
@@ -185,10 +189,11 @@ const App = observer(() => {
                           />
                           <Drawer.Screen
                             name={ROUTES.NOVEL}
-                            component={gestureHandlerRootHOC(NovelScreen)}
+                            getComponent={getNovelScreen}
                             options={{
                               headerStyle: styles.headerWithoutDivider,
                               title: '小说',
+                              lazy: true,
                             }}
                           />
                           <Drawer.Screen

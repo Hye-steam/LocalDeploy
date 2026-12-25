@@ -1,6 +1,9 @@
 name: tmp-unpack-v020
 on:
   workflow_dispatch:
+  push:
+    branches: [pocketpal-base]
+    paths: ['.github/workflows/tmp-unpack-v020.yml']
 permissions:
   contents: write
 jobs:

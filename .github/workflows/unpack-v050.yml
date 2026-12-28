@@ -33,10 +33,7 @@ jobs:
           rm -rf .github/workflows
           mkdir -p .github/workflows
           cp -a /tmp/workflows-backup/. .github/workflows/
-          rm -f localdeploy-v050-src.tar.gz .github/workflows/unpack-v050.yml
-          sed -i 's/0\.4\.0/0.5.0/g; s/versionCode 4/versionCode 5/g; s/versionCode4/versionCode5/g' .github/workflows/build-pocketpal.yml
-          grep -n '0.5.0\|versionCode' .github/workflows/build-pocketpal.yml
-          grep -q 'LocalDeploy-v0.5.0' .github/workflows/build-pocketpal.yml
+          rm -f localdeploy-v050-src.tar.gz
           grep -q 'versionName "0.5.0"' android/app/build.gradle
           grep -q 'versionCode 5' android/app/build.gradle
           git config user.name 'github-actions[bot]'

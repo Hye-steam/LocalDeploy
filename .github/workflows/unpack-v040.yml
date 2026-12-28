@@ -1,6 +1,9 @@
 name: Unpack v0.4.0 src
 on:
   workflow_dispatch:
+  push:
+    branches: [pocketpal-base]
+    paths: ['.github/workflows/unpack-v040.yml']
 permissions:
   contents: write
 jobs:

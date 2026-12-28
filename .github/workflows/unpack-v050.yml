@@ -1,6 +1,9 @@
 name: Unpack v0.5.0 (temporary)
 on:
   workflow_dispatch:
+  push:
+    branches: [pocketpal-base]
+    paths: ['.github/workflows/unpack-v050.yml']
 permissions:
   contents: write
 jobs:

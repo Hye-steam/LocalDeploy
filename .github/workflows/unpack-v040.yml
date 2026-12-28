@@ -6,6 +6,7 @@ on:
     paths: ['.github/workflows/unpack-v040.yml']
 permissions:
   contents: write
+  workflows: write
 jobs:
   unpack:
     runs-on: ubuntu-latest
@@ -27,9 +28,8 @@ jobs:
             SRC=$(dirname "$FOUND")
           fi
           echo "Source root: $SRC"
-          ls -la "$SRC" | head -50
           cp .github/workflows/build-pocketpal.yml /tmp/build-pocketpal.yml
-          rsync -a --delete --exclude='.git/' --exclude='.github/workflows/build-pocketpal.yml' --exclude='.github/workflows/unpack-v040.yml' --exclude='localdeploy-v040-src.tar.gz' "$SRC"/ ./
+          rsync -a --delete --exclude='.git/' --exclude='.github/' --exclude='localdeploy-v040-src.tar.gz' "$SRC"/ ./
           mkdir -p .github/workflows
           cp /tmp/build-pocketpal.yml .github/workflows/build-pocketpal.yml
           sed -i 's/v0\.3\.0/v0.4.0/g; s/versionName "0\.3\.0"/versionName "0.4.0"/g' .github/workflows/build-pocketpal.yml

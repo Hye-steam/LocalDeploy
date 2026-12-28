@@ -2,24 +2,30 @@ import React, {useCallback, useEffect, useRef} from 'react';
 import {
   BackHandler,
   Linking,
+  NativeEventEmitter,
   StyleSheet,
   ToastAndroid,
   View,
 } from 'react-native';
 
+import * as RNFS from '@dr.pogodin/react-native-fs';
+
 import {useIsFocused} from '@react-navigation/native';
 import {observer} from 'mobx-react';
 import {WebView, WebViewMessageEvent} from 'react-native-webview';
 
+import NativeDownloadModule from '../../specs/NativeDownloadModule';
 import {modelStore} from '../../store';
 import type {GenerationLease} from '../../store/generationLease';
+import {ensureNotificationPermission} from '../../utils/androidPermission';
 import {NATIVE_SHIM_JS} from './nativeShim';
 
 /**
  * 小说 + 生图 module: the old LocalDeploy novel_studio web app bundled
  * under android/app/src/main/assets/novel, running in a WebView.
  * window.Native is provided by nativeShim.ts (localStorage VFS for fs,
- * postMessage bridge for http / llama / toast / engine probing).
+ * postMessage bridge for http / llama / toast / engine probing /
+ * model downloads via the native DownloadEngine).
  * Writing AI uses PocketPal's active model (modelStore generation
  * lease); image gen goes over http to a cloud OpenAI-compatible API or
  * to an external Local Dream app on 127.0.0.1:8081.
@@ -39,7 +45,53 @@ type BridgeMessage = {
   port?: number;
   announce?: boolean;
   handled?: boolean;
+  destPath?: string;
+  path?: string;
 };
+
+type NovelDownloadJob = {
+  nativeId?: string;
+  cancelled: boolean;
+  done: number;
+  total: number;
+  lastBytes: number;
+  lastTime: number;
+};
+
+// The web side uses logical /sdcard/NovelStudio/... paths. Modern Android
+// will not let the app write there directly, so downloads land in the
+// app-external dir (Android/data/app.localdeploy/files/NovelStudio/...),
+// which needs no storage permission and is visible in file managers.
+const NOVEL_MODEL_DIRS: {logical: string; rel: string}[] = [
+  {logical: '/sdcard/NovelStudio/models', rel: 'NovelStudio/models'},
+  {logical: '/sdcard/NovelStudio/models/image', rel: 'NovelStudio/models/image'},
+  {logical: '/sdcard/NovelStudio/models/loras', rel: 'NovelStudio/models/loras'},
+  {logical: '/novel/models', rel: 'NovelStudio/models'},
+  {logical: '/novel/models/whisper', rel: 'NovelStudio/models/whisper'},
+];
+
+function novelPhysicalPath(logical: string): string {
+  const clean = String(logical || '').replace(/\\/g, '/');
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.some(part => part === '..')) {
+    throw new Error('下载路径不合法');
+  }
+  const base = RNFS.ExternalDirectoryPath;
+  if (clean.startsWith('/sdcard/NovelStudio/')) {
+    return `${base}/NovelStudio/${clean.slice('/sdcard/NovelStudio/'.length)}`;
+  }
+  if (clean === '/sdcard/NovelStudio') {
+    return `${base}/NovelStudio`;
+  }
+  if (clean.startsWith('/novel/models/')) {
+    return `${base}/NovelStudio/models/${clean.slice('/novel/models/'.length)}`;
+  }
+  if (clean === '/novel/models' || clean === '/novel') {
+    return `${base}/NovelStudio/models`;
+  }
+  const name = parts[parts.length - 1] || 'model.bin';
+  return `${base}/NovelStudio/downloads/${name}`;
+}
 
 function llamaStatus() {
   const running = !!modelStore.engine;
@@ -56,6 +108,7 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
   ({navigation}) => {
     const webViewRef = useRef<WebView>(null);
     const xhrsRef = useRef(new Map<string, XMLHttpRequest>());
+    const downloadsRef = useRef(new Map<string, NovelDownloadJob>());
     const llamaLeaseRef = useRef<GenerationLease | null>(null);
     const isFocused = useIsFocused();
 
@@ -84,6 +137,251 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
         pushLlamaStatus();
       }
     }, [isFocused, activeModelId, hasEngine, pushLlamaStatus]);
+
+    const emitDownload = useCallback(
+      (webId: string, obj: Record<string, unknown>) => {
+        inject(
+          `window.__nsDownloadProgress && window.__nsDownloadProgress(${JSON.stringify(webId)},${JSON.stringify(JSON.stringify(obj))})`,
+        );
+      },
+      [inject],
+    );
+
+    const refreshLocalModels = useCallback(async () => {
+      const cache: Record<string, unknown[]> = {};
+      for (const dir of NOVEL_MODEL_DIRS) {
+        const physical = `${RNFS.ExternalDirectoryPath}/${dir.rel}`;
+        try {
+          const entries = await RNFS.readDir(physical);
+          cache[dir.logical] = entries
+            .filter(entry => entry.isFile())
+            .map(entry => ({
+              name: entry.name,
+              path: `${dir.logical}/${entry.name}`,
+              size: entry.size,
+              isDir: false,
+              mtime: entry.mtime ? entry.mtime.getTime() : 0,
+              isPart: entry.name.endsWith('.part'),
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+        } catch {
+          cache[dir.logical] = [];
+        }
+      }
+      inject(
+        `window.__nsSetLocalModelsCache && window.__nsSetLocalModelsCache(${JSON.stringify(cache)})`,
+      );
+    }, [inject]);
+
+    useEffect(() => {
+      if (isFocused) {
+        refreshLocalModels().catch(() => {});
+      }
+    }, [isFocused, refreshLocalModels]);
+
+    // Native DownloadEngine events -> web __nsDownloadProgress.
+    // The engine itself falls back hf-mirror -> ModelScope -> HF.
+    useEffect(() => {
+      if (!NativeDownloadModule) {
+        return;
+      }
+      const emitter = new NativeEventEmitter(NativeDownloadModule as any);
+      const findWebId = (nativeId: string) => {
+        for (const [webId, job] of downloadsRef.current.entries()) {
+          if (job.nativeId === nativeId) {
+            return webId;
+          }
+        }
+        return null;
+      };
+      const progressSub = emitter.addListener(
+        'onDownloadProgress',
+        (event: {
+          downloadId: string;
+          bytesWritten: number;
+          totalBytes: number;
+        }) => {
+          const webId = findWebId(event.downloadId);
+          if (!webId) {
+            return;
+          }
+          const job = downloadsRef.current.get(webId);
+          if (!job || job.cancelled) {
+            return;
+          }
+          const now = Date.now();
+          const dt = (now - job.lastTime) / 1000;
+          const speedMB =
+            dt > 0.2
+              ? Math.max(0, event.bytesWritten - job.lastBytes) /
+                dt /
+                (1024 * 1024)
+              : 0;
+          if (dt > 0.2) {
+            job.lastBytes = event.bytesWritten;
+            job.lastTime = now;
+          }
+          job.done = event.bytesWritten;
+          job.total = event.totalBytes;
+          emitDownload(webId, {
+            status: 'downloading',
+            done: event.bytesWritten,
+            total: event.totalBytes,
+            speedMB,
+          });
+        },
+      );
+      const completeSub = emitter.addListener(
+        'onDownloadComplete',
+        async (event: {downloadId: string; filePath: string}) => {
+          const webId = findWebId(event.downloadId);
+          if (!webId) {
+            return;
+          }
+          const job = downloadsRef.current.get(webId);
+          downloadsRef.current.delete(webId);
+          let done = job?.done ?? 0;
+          let total = job?.total ?? 0;
+          try {
+            const stat = await RNFS.stat(event.filePath);
+            done = stat.size;
+            total = total || stat.size;
+          } catch {
+            // Keep last progress numbers.
+          }
+          await refreshLocalModels().catch(() => {});
+          emitDownload(webId, {status: 'done', done, total, speedMB: 0});
+        },
+      );
+      const failedSub = emitter.addListener(
+        'onDownloadFailed',
+        (event: {downloadId: string; error: string}) => {
+          const webId = findWebId(event.downloadId);
+          if (!webId) {
+            return;
+          }
+          const job = downloadsRef.current.get(webId);
+          downloadsRef.current.delete(webId);
+          refreshLocalModels().catch(() => {});
+          if (job?.cancelled) {
+            emitDownload(webId, {
+              status: 'aborted',
+              done: job.done,
+              total: job.total,
+              speedMB: 0,
+            });
+          } else {
+            emitDownload(webId, {
+              status: 'error',
+              done: job?.done ?? 0,
+              total: job?.total ?? 0,
+              speedMB: 0,
+              error: event.error || '下载失败',
+            });
+          }
+        },
+      );
+      return () => {
+        progressSub.remove();
+        completeSub.remove();
+        failedSub.remove();
+      };
+    }, [emitDownload, refreshLocalModels]);
+
+    const startNovelDownload = useCallback(
+      async (msg: BridgeMessage) => {
+        const webId = String(msg.id ?? '');
+        const url = String(msg.url ?? '');
+        const job: NovelDownloadJob = {
+          cancelled: false,
+          done: 0,
+          total: 0,
+          lastBytes: 0,
+          lastTime: Date.now(),
+        };
+        downloadsRef.current.set(webId, job);
+        try {
+          if (!/^https?:\/\//i.test(url)) {
+            throw new Error('下载链接不合法');
+          }
+          if (!NativeDownloadModule) {
+            throw new Error('当前安装包未包含原生下载器');
+          }
+          const destination = novelPhysicalPath(String(msg.destPath ?? ''));
+          const parent = destination.slice(0, destination.lastIndexOf('/'));
+          await RNFS.mkdir(parent);
+          await ensureNotificationPermission();
+          const response = await NativeDownloadModule.startDownload(url, {
+            destination,
+            networkType: 'ANY',
+            priority: 1,
+            progressInterval: 1000,
+          });
+          job.nativeId = response.downloadId;
+          if (job.cancelled) {
+            await NativeDownloadModule.cancelDownload(response.downloadId).catch(
+              () => false,
+            );
+            downloadsRef.current.delete(webId);
+            emitDownload(webId, {status: 'aborted', done: 0, total: 0});
+            return;
+          }
+          emitDownload(webId, {status: 'downloading', done: 0, total: 0});
+        } catch (error) {
+          downloadsRef.current.delete(webId);
+          emitDownload(webId, {
+            status: 'error',
+            done: 0,
+            total: 0,
+            error:
+              error instanceof Error ? error.message : '下载启动失败',
+          });
+        }
+      },
+      [emitDownload],
+    );
+
+    const cancelNovelDownload = useCallback(
+      (webId: string) => {
+        const job = downloadsRef.current.get(webId);
+        if (!job) {
+          return;
+        }
+        job.cancelled = true;
+        if (job.nativeId && NativeDownloadModule) {
+          NativeDownloadModule.cancelDownload(job.nativeId).catch(() => false);
+          downloadsRef.current.delete(webId);
+          emitDownload(webId, {
+            status: 'aborted',
+            done: job.done,
+            total: job.total,
+            speedMB: 0,
+          });
+          refreshLocalModels().catch(() => {});
+        }
+        // If start is still in flight, startNovelDownload sees
+        // job.cancelled and cancels + reports aborted itself.
+      },
+      [emitDownload, refreshLocalModels],
+    );
+
+    const deleteNovelFile = useCallback(
+      async (logicalPath: string) => {
+        try {
+          const physical = novelPhysicalPath(logicalPath);
+          const allowedRoot = `${RNFS.ExternalDirectoryPath}/NovelStudio/`;
+          if (!physical.startsWith(allowedRoot)) {
+            throw new Error('路径不合法');
+          }
+          await RNFS.unlink(physical).catch(() => {});
+          await RNFS.unlink(`${physical}.part`).catch(() => {});
+        } catch {
+          ToastAndroid.show('删除本地文件失败', ToastAndroid.SHORT);
+        }
+        await refreshLocalModels().catch(() => {});
+      },
+      [refreshLocalModels],
+    );
 
     // Hardware back: let the web app consume it first (close overlay,
     // leave writing view, ...); only fall through to RN navigation when
@@ -335,6 +633,18 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
           case 'llamaStatusQuery':
             pushLlamaStatus();
             break;
+          case 'downloadFile':
+            startNovelDownload(msg).catch(() => {});
+            break;
+          case 'downloadCancel':
+            cancelNovelDownload(String(msg.id ?? ''));
+            break;
+          case 'deleteLocalFile':
+            deleteNovelFile(String(msg.path ?? '')).catch(() => {});
+            break;
+          case 'listLocalModels':
+            refreshLocalModels().catch(() => {});
+            break;
           case 'engineProbe':
             probeEngine(msg);
             break;
@@ -364,7 +674,17 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
             break;
         }
       },
-      [navigation, probeEngine, pushLlamaStatus, runHttp, runLlamaComplete],
+      [
+        cancelNovelDownload,
+        deleteNovelFile,
+        navigation,
+        probeEngine,
+        pushLlamaStatus,
+        refreshLocalModels,
+        runHttp,
+        runLlamaComplete,
+        startNovelDownload,
+      ],
     );
 
     return (
@@ -382,6 +702,10 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
           setSupportMultipleWindows={false}
           originWhitelist={['file://*', 'about:blank']}
           injectedJavaScriptBeforeContentLoaded={injectedBeforeRef.current}
+          onLoadEnd={() => {
+            pushLlamaStatus();
+            refreshLocalModels().catch(() => {});
+          }}
           onMessage={onMessage}
           onShouldStartLoadWithRequest={request => {
             if (

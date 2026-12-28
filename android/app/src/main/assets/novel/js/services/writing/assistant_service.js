@@ -91,7 +91,6 @@
     }
     if (perms.ui) {
       allowedTools.push(
-        '- set_theme：切换界面主题。字段：{ "action": "set_theme", "theme": "editorial_sage|obsidian_dark|xianxia_ink|cyberpunk_neon|rules_horror|gothic_horror|romance_rose|history_imperial|fantasy_arcane|urban_coffee", "scope": "book 或 global" }',
         '- set_ui_prefs：调整编辑器字号和行距。字段：{ "action": "set_ui_prefs", "editorFontSize": 17, "editorLineHeight": 1.9 }',
         '- set_custom_css：应用自定义 CSS 微调界面外观（传空字符串可清除）。字段：{ "action": "set_custom_css", "css": "CSS 规则" }'
       );
@@ -154,8 +153,6 @@
         return { label: '更新本章蓝图', detail: String(act.content || '').slice(0, 80) };
       case 'append_chapter':
         return { label: '向当前章追加正文', detail: String(act.content || '').slice(0, 80) };
-      case 'set_theme':
-        return { label: '切换主题：' + (act.theme || ''), detail: act.scope === 'book' ? '仅对当前书生效' : '设为全局默认风格' };
       case 'set_ui_prefs':
         return { label: '调整排版参数', detail: '字号 ' + (act.editorFontSize || '默认') + 'px · 行距 ' + (act.editorLineHeight || '默认') };
       case 'set_custom_css':
@@ -179,7 +176,7 @@
       if (!perms.writing) throw new Error('未开启「正文权限」，请在顶部勾选后再执行');
       if (!slug || !chapter) throw new Error('请先打开具体章节');
     }
-    if (['set_theme', 'set_ui_prefs', 'set_custom_css'].includes(act.action)) {
+    if (['set_ui_prefs', 'set_custom_css'].includes(act.action)) {
       if (!perms.ui) throw new Error('未开启「界面权限」，请在顶部勾选后再执行');
     }
 
@@ -260,20 +257,6 @@
         NS.store.appendChapter(slug, chapter, chunk);
         if (ctx && typeof ctx.onChapterChanged === 'function') ctx.onChapterChanged();
         return '已向当前章追加正文';
-      }
-      case 'set_theme': {
-        const thId = String(act.theme || '').trim();
-        if (act.scope === 'book' && slug) {
-          const meta = NS.store.readBookMeta(slug);
-          meta.theme = thId;
-          NS.store.writeBookMeta(slug, meta);
-        } else {
-          const st = NS.store.readSettings();
-          st.theme = thId;
-          NS.store.saveSettings(st);
-        }
-        if (NS.app && NS.app.applyTheme) NS.app.applyTheme(thId);
-        return '已切换界面主题为 ' + thId;
       }
       case 'set_ui_prefs': {
         const st = NS.store.readSettings();

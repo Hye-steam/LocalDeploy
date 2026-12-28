@@ -358,7 +358,7 @@
   };
 
   NS.setStatusBar = function (hexColor, lightBg) {
-    try { if (typeof Native.setStatusBar === 'function') Native.setStatusBar(String(hexColor || '#F4F5F2'), !!lightBg); } catch (e) {}
+    try { if (typeof Native.setStatusBar === 'function') Native.setStatusBar(String(hexColor || '#0A0514'), !!lightBg); } catch (e) {}
   };
 
   NS.setKeepScreenOn = function (on) {

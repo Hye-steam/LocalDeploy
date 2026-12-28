@@ -1,99 +1,19 @@
-// NovelStudio v0.2 页面层：方案 C 轻盈编辑台 + DSH-Go 动态状态胶囊 + 方案 B 审稿对比 + 10 套沉浸式题材风格。
+// NovelStudio 页面层：统一 LocalDeploy 黑紫风（无题材主题切换）。
 (function () {
   const NS = window.NS;
   const $ = (id) => document.getElementById(id);
   const esc = NS.esc;
 
-  // ============================================================ 10 套沉浸式题材风格
+  // ============================================================ 统一黑紫风（唯一风格）
 
   const THEMES = [
     {
-      id: 'editorial_sage',
-      name: '小清新·鼠尾草',
-      short: '鼠尾草',
-      desc: '轻盈燕麦白与鼠尾草绿，现代日常与全题材通用',
-      swatches: ['#F4F5F2', '#FFFFFF', '#2F6F5E', '#1C222B'],
-      metaColor: '#F4F5F2',
-    },
-    {
-      id: 'kawaii_journal',
-      name: '粉奶手账·软糖纸本',
-      short: '粉奶手账',
-      desc: '草莓牛奶点阵手账纸配柔粉描边与奶霜按钮，和宣纸古风彻底拉开',
-      swatches: ['#FFF3F6', '#FFFCFD', '#7A4B5E', '#DC7893'],
-      metaColor: '#FFF3F6',
-    },
-    {
-      id: 'obsidian_dark',
-      name: '深夜·曜石极客',
-      short: '曜石暗黑',
-      desc: '深空暗黑护眼模式，高对比冷蓝提亮，深夜码字首选',
-      swatches: ['#0D1017', '#151A24', '#6D8CFF', '#E9EDF5'],
-      metaColor: '#0D1017',
-    },
-    {
-      id: 'xianxia_ink',
-      name: '仙侠·水墨宣纸',
-      short: '水墨宣纸',
-      desc: '温润宣纸底配黛青与朱砂印红，修仙玄幻古风沉浸',
-      swatches: ['#F3EDE0', '#FAF6EC', '#2B5B5E', '#B33A2B'],
-      metaColor: '#F3EDE0',
-    },
-    {
-      id: 'cyberpunk_neon',
-      name: '赛博·霓虹终端',
-      short: '赛博霓虹',
-      desc: '暗夜终端蓝配电光青与霓虹品红，科幻废土机械感',
-      swatches: ['#070A12', '#0E1422', '#00D4FF', '#FF3B9A'],
-      metaColor: '#070A12',
-    },
-    {
-      id: 'rules_horror',
-      name: '规则怪谈·诡异档案',
-      short: '怪谈档案',
-      desc: '机密档案暗绿底配警戒琥珀与异常红，怪谈收容氛围',
-      swatches: ['#111412', '#181C19', '#D9A621', '#EF4444'],
-      metaColor: '#111412',
-    },
-    {
-      id: 'gothic_horror',
-      name: '恐怖悬疑·血月古宅',
-      short: '血月古宅',
-      desc: '幽暗黑紫配暗绯血月红与衬线体，灵异惊悚悬疑感',
-      swatches: ['#0C090B', '#161114', '#BE123C', '#FDA4AF'],
-      metaColor: '#0C090B',
-    },
-    {
-      id: 'romance_rose',
-      name: '言情·玫瑰奶霜',
-      short: '玫瑰奶霜',
-      desc: '柔雾奶霜粉配干枯玫瑰红，现言古言甜虐情感向',
-      swatches: ['#FCF4F6', '#FFFFFF', '#C25970', '#3D242C'],
-      metaColor: '#FCF4F6',
-    },
-    {
-      id: 'history_imperial',
-      name: '历史权谋·竹简玄铁',
-      short: '竹简玄铁',
-      desc: '古卷羊皮竹简色配青铜鎏金与印泥红，朝堂争霸厚重感',
-      swatches: ['#EFE8D8', '#F9F5EB', '#8C5E2A', '#8E2C22'],
-      metaColor: '#EFE8D8',
-    },
-    {
-      id: 'fantasy_arcane',
-      name: '西幻史诗·星辉秘法',
-      short: '星辉秘法',
-      desc: '午夜星渊蓝配辉金与奥术紫，魔法奇幻异世界史诗感',
-      swatches: ['#0E1222', '#161C32', '#D4AF37', '#A78BFA'],
-      metaColor: '#0E1222',
-    },
-    {
-      id: 'urban_coffee',
-      name: '都市日常·摩登咖啡',
-      short: '摩登咖啡',
-      desc: '暖拿铁米灰配烘焙咖啡棕，都市职场轻喜剧治愈风',
-      swatches: ['#F3EFEA', '#FFFFFF', '#6F4E37', '#B45309'],
-      metaColor: '#F3EFEA',
+      id: 'localdeploy_dark',
+      name: 'LocalDeploy 黑紫',
+      short: '黑紫',
+      desc: '统一黑紫风格',
+      swatches: ['#0A0514', '#150E26', '#A78BFA', '#F1EAFF'],
+      metaColor: '#0A0514',
     },
   ];
 
@@ -121,7 +41,6 @@
     engineTimer: null,
     modal: null,
     drawer: null,
-    themeScope: 'book',
     hubMode: 'text',
     hubMirror: 'hf-mirror',
     hubQuery: '',
@@ -153,25 +72,14 @@
 
   function settings() { return S.settings; }
 
-  function findTheme(id) {
-    return THEMES.find((t) => t.id === id) || THEMES[0];
+  function findTheme() {
+    return THEMES[0];
   }
 
+  // 旧版本存下的 book.meta.theme / settings.theme / 跟随系统深浅色一律忽略，
+  // 小说模块只保留统一黑紫风，避免旧题材主题（如规则怪谈）复活。
   function activeThemeId() {
-    const st = settings() || {};
-    if (S.view === 'writing' && S.book) {
-      const meta = NS.store.readBookMeta(S.book);
-      if (meta && meta.theme) return meta.theme;
-    }
-    if (st.uiPrefs && st.uiPrefs.followSystemDark) {
-      return isSystemDark() ? (st.uiPrefs.darkTheme || 'obsidian_dark') : (st.uiPrefs.lightTheme || st.theme || 'editorial_sage');
-    }
-    return st.theme || 'editorial_sage';
-  }
-
-  function isSystemDark() {
-    try { return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches; }
-    catch (e) { return false; }
+    return THEMES[0].id;
   }
 
   // ============================================================ 阅读/编辑进度缓存记忆
@@ -312,74 +220,25 @@
   }
 
   function tMeta() {
-    return NS.themeIcons ? NS.themeIcons.meta(activeThemeId()) : { pack: 'modern', lightBg: true, prefix: '', saved: '已保存' };
+    return NS.themeIcons ? NS.themeIcons.meta(activeThemeId()) : { pack: 'modern', lightBg: false, prefix: '', saved: '已保存' };
   }
 
   function renderBrandTitle(themeId, mini) {
-    const id = themeId || activeThemeId();
     const cls = 'brand-art' + (mini ? ' brand-art-mini' : '');
-    const ic = (d, col) =>
-      '<svg class="ba-svg" viewBox="0 0 18 18" width="14" height="14" aria-hidden="true" style="flex-shrink:0;color:' + col + '">' + d + '</svg>';
-    let inner = '';
-    switch (id) {
-      case 'editorial_sage':
-        inner = ic('<path d="M14.5 3.5C9.5 3.5 5 6.8 3.8 13.5c6.5-.8 10.2-4.5 10.7-10Z" fill="currentColor" opacity=".18"/><path d="M14.5 3.5C9.5 3.5 5 6.8 3.8 13.5c6.5-.8 10.2-4.5 10.7-10ZM4 13.5c2.2-2.6 4.8-4.7 7.7-6.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>', '#2F6F5E') +
-          '<span class="ba-en">LocalDeploy</span>';
-        break;
-      case 'kawaii_journal':
-        inner = ic('<path d="M9 14.8s-5.2-3.1-5.2-6.6A3 3 0 0 1 9 6.3a3 3 0 0 1 5.2 1.9c0 3.5-5.2 6.6-5.2 6.6Z" fill="currentColor" opacity=".28"/><path d="M9 14.8s-5.2-3.1-5.2-6.6A3 3 0 0 1 9 6.3a3 3 0 0 1 5.2 1.9c0 3.5-5.2 6.6-5.2 6.6Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>', '#DC7893') +
-          '<span class="ba-en">LocalDeploy</span>';
-        break;
-      case 'obsidian_dark':
-        inner = ic('<path d="M12.6 11.8A5.4 5.4 0 0 1 6.2 5.4a5.4 5.4 0 1 0 6.4 6.4Z" fill="currentColor" opacity=".25"/><path d="M12.6 11.8A5.4 5.4 0 0 1 6.2 5.4a5.4 5.4 0 1 0 6.4 6.4Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>', '#7EA2FF') +
-          '<span class="ba-en">LocalDeploy</span>';
-        break;
-      case 'xianxia_ink':
-        inner = '<span class="ba-en">LocalDeploy</span>';
-        break;
-      case 'cyberpunk_neon':
-        inner = ic('<path d="M3 5.5 5.5 3h9.5l-2.5 12H3V5.5Z" fill="none" stroke="#FF2E4C" stroke-width="1.3"/><path d="M6.5 9h5" stroke="#00F0FF" stroke-width="1.5" stroke-linecap="square"/>', '#00F0FF') +
-          '<span class="ba-en">LocalDeploy</span>';
-        break;
-      case 'rules_horror':
-        inner = ic('<path d="M9 3 15.5 14.2H2.5L9 3Z" fill="currentColor" opacity=".18"/><path d="M9 3 15.5 14.2H2.5L9 3ZM9 7.2v3.3M9 12.2v.4" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>', '#E5A924') +
-          '<span class="ba-en">LocalDeploy</span>';
-        break;
-      case 'gothic_horror':
-        inner = ic('<path d="M9 9C6.8 5 2.5 4.2 2.8 8.2c.2 2.4 2.8 3.6 6.2 1.8 3.4 1.8 6 .6 6.2-1.8.3-4-4-3.2-6.2.8Z" fill="currentColor" opacity=".28"/><path d="M9 5.5v7.8M9 9C6.8 5 2.5 4.2 2.8 8.2c.2 2.4 2.8 3.6 6.2 1.8 3.4 1.8 6 .6 6.2-1.8.3-4-4-3.2-6.2.8Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>', '#7DD3FC') +
-          '<span class="ba-en">LocalDeploy</span>';
-        break;
-      case 'romance_rose':
-        inner = ic('<path d="M9 3.2 10.6 7.4 14.8 9l-4.2 1.6L9 14.8l-1.6-4.2L3.2 9l4.2-1.6L9 3.2Z" fill="currentColor" opacity=".26"/><path d="M9 3.2 10.6 7.4 14.8 9l-4.2 1.6L9 14.8l-1.6-4.2L3.2 9l4.2-1.6L9 3.2Z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/>', '#D96B90') +
-          '<span class="ba-en">LocalDeploy</span>';
-        break;
-      case 'history_imperial':
-        inner = '<span class="ba-en">LocalDeploy</span>';
-        break;
-      case 'fantasy_arcane':
-        inner = ic('<circle cx="9" cy="9" r="5.6" fill="none" stroke="currentColor" stroke-width="1.1" opacity=".55"/><path d="M9 2.5 10.3 7.7 15.5 9l-5.2 1.3L9 15.5 7.7 10.3 2.5 9l5.2-1.3L9 2.5Z" fill="currentColor" opacity=".88"/>', '#D4AF37') +
-          '<span class="ba-en">LocalDeploy</span>';
-        break;
-      case 'urban_coffee':
-        inner = ic('<path d="M4 7.5h7.8v4.2a3.9 3.9 0 0 1-7.8 0V7.5Zm7.8.8h1.5a1.8 1.8 0 0 1 0 3.6h-1.5M5.5 4.8c0-.8.8-1 .8-1.8M8.8 4.8c0-.8.8-1 .8-1.8" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>', '#7C4E2E') +
-          '<span class="ba-en">LocalDeploy</span>';
-        break;
-      default:
-        inner = '<span class="ba-en">LocalDeploy</span>';
-    }
-    return '<div class="' + cls + '" data-art-theme="' + esc(id) + '">' + inner + '</div>';
+    const mark =
+      '<svg class="ba-svg" viewBox="0 0 18 18" width="14" height="14" aria-hidden="true" style="flex-shrink:0;color:#A78BFA">' +
+      '<path d="M12.6 11.8A5.4 5.4 0 0 1 6.2 5.4a5.4 5.4 0 1 0 6.4 6.4Z" fill="currentColor" opacity=".25"/>' +
+      '<path d="M12.6 11.8A5.4 5.4 0 0 1 6.2 5.4a5.4 5.4 0 1 0 6.4 6.4Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>';
+    return '<div class="' + cls + '">' + mark + '<span class="ba-en">LocalDeploy</span></div>';
   }
 
-  function applyTheme(id) {
-    const th = findTheme(id);
+  function applyTheme() {
+    const th = THEMES[0];
     document.body.setAttribute('data-theme', th.id);
     const metaTag = document.querySelector('meta[name="theme-color"]');
     if (metaTag) metaTag.setAttribute('content', th.metaColor);
-    const tm = NS.themeIcons ? NS.themeIcons.meta(th.id) : { lightBg: true };
-    if (NS.setStatusBar) NS.setStatusBar(th.metaColor, !!tm.lightBg);
-    // 同步更新顶栏与底部导航栏的题材专属矢量图标
+    if (NS.setStatusBar) NS.setStatusBar(th.metaColor, false);
     const cb = $('chatBtn'); if (cb) cb.innerHTML = NS.themeIcons ? NS.themeIcons.svg('chat', th.id) : '💬';
-    const tb = $('themeBtn'); if (tb) tb.innerHTML = NS.themeIcons ? NS.themeIcons.svg('theme', th.id) : '🎨';
     const mb = $('menuBtn'); if (mb) mb.innerHTML = NS.themeIcons ? NS.themeIcons.svg('settings', th.id) : '⚙️';
     const navMap = { shelf: 'shelf', engine: 'engine', settings: 'settings' };
     document.querySelectorAll('#tabbar .tab').forEach((btn) => {
@@ -533,7 +392,6 @@
     const dailyWords = (st.dailyStats && st.dailyStats.words) || 0;
     const dailyTarget = Number(st.dailyTarget) || 4000;
     const pct = Math.min(100, Math.round(dailyWords / Math.max(1, dailyTarget) * 100));
-    const curTheme = findTheme(activeThemeId());
 
     const backendChips = (st.textBackends || []).map((b) =>
       '<button class="btn sm ' + (b.name === st.defaultTextBackend ? 'primary' : 'ghost') + '" data-act="quickPickBackend" data-name="' + esc(b.name) + '">' + esc(b.name) + '</button>'
@@ -570,7 +428,6 @@
       '</div>' +
       '<div class="actions">' +
         '<button class="btn primary sm" data-act="openAssistant">💬 AI 创作助手</button>' +
-        '<button class="btn ghost sm" data-act="openThemes">🎨 风格（' + esc(curTheme.short) + '）</button>' +
         (S.view === 'writing' ? '<button class="btn sm" data-act="toggleImmersive">🧘 ' + (S.immersive ? '退出沉浸阅读' : '沉浸阅读') + '</button>' : '') +
         (S.view === 'writing' && S.book ? '<button class="btn sm" data-act="backupBookNow">💾 备份整本</button>' : '') +
         '<button class="btn sm" data-act="goEngineFromSheet">⚡ 模型</button>' +
@@ -579,52 +436,6 @@
     );
   }
 
-  function openThemePicker() {
-    const inBook = Boolean(S.view === 'writing' && S.book);
-    if (!inBook) S.themeScope = 'global';
-    const globalId = S.settings.theme || 'editorial_sage';
-    const globalTh = findTheme(globalId);
-    const bookMeta = inBook ? NS.store.readBookMeta(S.book) : {};
-    const bookOverrideId = bookMeta && bookMeta.theme ? bookMeta.theme : '';
-    const hasOverride = Boolean(bookOverrideId);
-    const curId = S.themeScope === 'book' && inBook
-      ? (bookOverrideId || globalId)
-      : globalId;
-
-    let scopeHtml = '';
-    if (inBook) {
-      scopeHtml += '<div class="seg" style="margin-bottom:8px">' +
-        '<button class="tab' + (S.themeScope === 'book' ? ' active' : '') + '" data-act="setThemeScope" data-scope="book">仅本书生效' + (hasOverride ? ' · 已单独设置' : '') + '</button>' +
-        '<button class="tab' + (S.themeScope === 'global' ? ' active' : '') + '" data-act="setThemeScope" data-scope="global">全局默认风格</button>' +
-      '</div>';
-      if (S.themeScope === 'book') {
-        if (hasOverride) {
-          scopeHtml += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;margin-bottom:10px;border-radius:10px;background:rgba(128,128,128,0.12);font-size:12px">' +
-            '<span class="sub" style="margin:0">本书单独使用「' + esc(findTheme(bookOverrideId).short) + '」，会覆盖全局默认</span>' +
-            '<button class="btn sm ghost" data-act="clearBookTheme" style="flex-shrink:0;padding:4px 10px">跟随全局（' + esc(globalTh.short) + '）</button>' +
-          '</div>';
-        } else {
-          scopeHtml += '<div class="muted" style="margin-bottom:8px;font-size:12px">当前跟随全局默认「' + esc(globalTh.short) + '」，点选下方卡片可为本书单独指定。</div>';
-        }
-      } else if (hasOverride) {
-        scopeHtml += '<div class="muted" style="margin-bottom:8px;font-size:12px">修改全局默认后，未单独设置的书籍会立刻生效（本书当前单独设为「' + esc(findTheme(bookOverrideId).short) + '」）。</div>';
-      }
-    } else {
-      scopeHtml = '<div class="muted" style="margin-bottom:8px">切换全局界面风格；进入具体书籍后也可为每本书单独指定题材风格。</div>';
-    }
-
-    const gridHtml = '<div class="theme-grid">' + THEMES.map((t) =>
-      '<div class="theme-card' + (t.id === curId ? ' active' : '') + '" data-act="pickTheme" data-theme="' + t.id + '">' +
-        '<div class="theme-swatches">' + t.swatches.map((c) => '<i style="background:' + c + '"></i>').join('') +
-        (t.id === curId ? '<span class="spacer"></span><span class="pill" style="margin:0">' + (S.themeScope === 'book' && inBook && !hasOverride ? '跟随全局' : '当前') + '</span>' : '') + '</div>' +
-        '<div class="theme-art-preview" style="background:' + t.swatches[0] + '">' + renderBrandTitle(t.id, true) + '</div>' +
-        '<div class="tn">' + esc(t.name) + '</div>' +
-        '<div class="td">' + esc(t.desc) + '</div>' +
-      '</div>'
-    ).join('') + '</div>';
-
-    openOverlay('<div class="grab"></div><h3>沉浸式题材风格（11 套）</h3>' + scopeHtml + gridHtml);
-  }
 
   window.__onBack = function () {
     try {
@@ -718,7 +529,7 @@
   // ============================================================ 书架
 
   function coverColor(seed) {
-    const palette = ['#2F6F5E', '#6D8CFF', '#C25970', '#8C5E2A', '#2B5B5E', '#6F4E37', '#BE123C'];
+    const palette = ['#7C3AED', '#6D28D9', '#A78BFA', '#9333EA', '#5B21B6', '#8B5CF6', '#4C1D95'];
     let h = 0; for (const ch of String(seed)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     return palette[h % palette.length];
   }
@@ -782,7 +593,7 @@
       card('navNovel', '📚', '小说创作', books.length + ' 本书 · 角色卡 / 世界书 / 伏笔 / AI 续写') +
       card('navImage', '🎨', '本地生图', 'Local Dream / Kengine · Anima Turbo 等底模') +
       card('navModels', '⚡', '模型管理', '文本模型 / 生图底模 / LoRA 下载与加载') +
-      card('navSettings', '⚙️', '设置', '主题 / 续写参数 / 引擎与权限') +
+      card('navSettings', '⚙️', '设置', '续写参数 / 引擎与权限') +
       '</div>';
   }
 
@@ -1021,7 +832,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.2.8</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.3.0</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
   }
   function renderShelf() {
@@ -1042,11 +853,10 @@
       const target = Number(b.meta.targetWords) || 300000;
       const pct = Math.min(100, Math.round(words / target * 100));
       const first = (b.title || '?').slice(0, 1);
-      const bookThemeTag = b.meta && b.meta.theme ? ' · ' + findTheme(b.meta.theme).short : '';
       html += '<div class="book-row" data-act="openBook" data-slug="' + esc(b.slug) + '" data-long="bookMenu" data-lslug="' + esc(b.slug) + '">' +
         '<div class="cov" style="background:linear-gradient(160deg,' + coverColor(b.slug) + ',#1a1f2c)">' + esc(first) + '</div>' +
         '<div class="inf"><div class="t">' + esc(b.title) + '</div>' +
-        '<div class="m">' + chapters.length + ' 章 · ' + (words >= 10000 ? (words / 10000).toFixed(1) + ' 万字' : words + ' 字') + esc(bookThemeTag) + '</div>' +
+        '<div class="m">' + chapters.length + ' 章 · ' + (words >= 10000 ? (words / 10000).toFixed(1) + ' 万字' : words + ' 字') + '</div>' +
         '<div class="p"><div class="bar"><i style="width:' + pct + '%"></i></div><span>' + pct + '%</span></div></div></div>';
     }
 
@@ -1268,7 +1078,6 @@
           '<button class="btn ghost sm" data-act="openDrawer">📑 目录</button>' +
           '<button class="btn ghost sm" data-act="readerFontDelta" data-delta="-1">A-</button>' +
           '<button class="btn ghost sm" data-act="readerFontDelta" data-delta="1">A+</button>' +
-          '<button class="btn ghost sm" data-act="openThemes">🎨 护眼主题</button>' +
         '</div>' +
       '</div>' +
     '</div>';
@@ -3288,7 +3097,7 @@
   ];
 
   function hubHost() {
-    return S.hubMirror === 'huggingface' ? 'https://huggingface.co' : 'https://hf-mirror.com';
+    return 'https://hf-mirror.com';
   }
 
   function fmtBytes(n) {
@@ -3404,7 +3213,9 @@
   }
 
   function hubApiHost() {
-    return S.hubMirror === 'huggingface' ? 'https://huggingface.co' : 'https://hf-mirror.com';
+    // HF 搜索/详情/下载统一走国内镜像；原生下载器再按
+    // hf-mirror → ModelScope → huggingface.co 顺序回退。
+    return 'https://hf-mirror.com';
   }
 
   function fmtCountShort(n) {
@@ -3532,10 +3343,18 @@
       return;
     }
     const dir = customDir || hubDestDir();
-    const destPath = dir + '/' + fname;
-    S.hubDl = { id: '', filename: fname, path: destPath, done: 0, total: 0, speedMB: 0, status: 'downloading', error: '' };
+    const safeName = String(fname || 'model').split('/').pop().replace(/[\\/:*?"<>|]/g, '_');
+    // 官方 HF 直链也改走镜像，才能触发原生层的 ModelScope 回退；
+    // 去掉 ?download=true，避免回退拼 ModelScope URL 时带上多余 query。
+    let dlUrl = String(url || '');
+    dlUrl = dlUrl.replace(/^https:\/\/huggingface\.co\//i, 'https://hf-mirror.com/');
+    if (/^https:\/\/(hf-mirror\.com|modelscope\.cn)\//i.test(dlUrl)) {
+      dlUrl = dlUrl.replace(/([?&])download=true(&|$)/i, (m, a, b) => (b === '&' ? a : '')).replace(/[?&]$/, '');
+    }
+    const destPath = dir + '/' + safeName;
+    S.hubDl = { id: '', filename: safeName, path: destPath, done: 0, total: 0, speedMB: 0, status: 'downloading', error: '' };
     NS.setKeepScreenOn(true);
-    const id = NS.downloader.start(url, destPath, (ev) => {
+    const id = NS.downloader.start(dlUrl, destPath, (ev) => {
       if (!S.hubDl) return;
       S.hubDl.done = ev.done || S.hubDl.done;
       S.hubDl.total = ev.total || S.hubDl.total;
@@ -3550,7 +3369,7 @@
         barEl.style.width = pct + '%';
       } else {
         if (S.hubDl.status !== 'downloading') NS.setKeepScreenOn(false);
-        if (S.hubDl.status === 'done') NS.toast('下载完成：' + fname);
+        if (S.hubDl.status === 'done') NS.toast('下载完成：' + safeName);
         if (S.view === 'engine' && S.modelTab === 'hub') renderEngine();
       }
     });
@@ -3831,7 +3650,7 @@
     renderEngine();
     try {
       const host = hubApiHost();
-      const treeUrl = host + '/api/models/' + item.id + '/tree/main';
+      const treeUrl = host + '/api/models/' + item.id + '/tree/main?recursive=true';
       const readmeUrl = host + '/' + item.id + '/raw/main/README.md';
       const [treeRes, rmRes] = await Promise.all([
         NS.http.request('GET', treeUrl, { Accept: 'application/json' }),
@@ -3840,22 +3659,32 @@
       if (treeRes.status < 200 || treeRes.status >= 300) throw new Error('HTTP ' + treeRes.status);
       const raw = JSON.parse(treeRes.body || '[]');
       const arr = Array.isArray(raw) ? raw : [];
-      const extRe = S.hubMode === 'text' ? /\.(gguf)$/i : /\.(safetensors|ckpt|pt|bin|gguf)$/i;
+      const extRe = S.hubMode === 'text' ? /\.(gguf)$/i : /\.(safetensors|ckpt|pt|pth|bin|gguf|onnx)$/i;
       const files = arr
         .filter((x) => x && x.type === 'file' && extRe.test(x.path || ''))
         .map((x) => {
-          const name = String(x.path).split('/').pop();
+          const relPath = String(x.path);
+          const name = relPath.split('/').pop();
+          const subDir = relPath.includes('/') ? relPath.slice(0, relPath.lastIndexOf('/')) : '';
           return {
-            path: x.path,
+            path: relPath,
             name,
             size: (x.lfs && x.lfs.size) || x.size || 0,
-            url: host + '/' + item.id + '/resolve/main/' + String(x.path).split('/').map(encodeURIComponent).join('/') + '?download=true',
-            hint: S.hubMode === 'text' ? describeQuantFile(name) : (item.base || '权重文件'),
+            // 镜像直下（无 query，原生层可拼 ModelScope 回退地址）
+            url: host + '/' + item.id + '/resolve/main/' + relPath.split('/').map(encodeURIComponent).join('/'),
+            hint: (subDir ? subDir + ' · ' : '') + (S.hubMode === 'text' ? describeQuantFile(name) : (item.base || '权重文件')),
           };
         })
-        .sort((a, b) => a.size - b.size);
+        .sort((a, b) => {
+          // 子目录权重（如 Anima 的 split_files/diffusion_models）按路径排，
+          // 底模在前、text_encoders/vae 随后；根目录文件仍按大小排量化档位。
+          const aSub = a.path.includes('/'), bSub = b.path.includes('/');
+          if (aSub || bSub) return a.path.localeCompare(b.path);
+          return a.size - b.size;
+        });
       const imgs = arr
         .filter((x) => x && x.type === 'file' && /\.(png|jpe?g|webp)$/i.test(x.path || ''))
+        .sort((a, b) => String(a.path).split('/').length - String(b.path).split('/').length || String(a.path).localeCompare(String(b.path)))
         .slice(0, 6)
         .map((x) => host + '/' + item.id + '/resolve/main/' + String(x.path).split('/').map(encodeURIComponent).join('/'));
       const notes = (rmRes && rmRes.status >= 200 && rmRes.status < 300) ? stripHtmlAndMd(rmRes.body || '') : '';
@@ -3975,7 +3804,7 @@
 
   function renderHubDetailView() {
     const it = S.hubDetailItem;
-    const srcLabel = it.source === 'civitai' ? 'CivitAI' : (S.hubMirror === 'huggingface' ? 'Hugging Face' : 'HF 国内镜像');
+    const srcLabel = it.source === 'civitai' ? 'CivitAI' : 'HF 国内镜像';
     let html = '<div class="hub-shell">';
     html += renderHubDlBanner();
 
@@ -4042,16 +3871,16 @@
         '<div style="margin-top:8px"><button class="btn primary sm" data-act="hubRetryDetail">🔄 重试</button></div>' +
       '</div>';
     } else if (!S.hubDetailLoading && !(S.hubDetailFiles || []).length) {
-      html += '<div class="card muted" style="font-size:12px">未在该仓库根目录检测到模型权重文件，可点上方「打开原页面」查看子目录。</div>';
+      html += '<div class="card muted" style="font-size:12px">已递归检测仓库子目录，仍未发现可下载的模型权重文件，可点上方「打开原页面」确认。</div>';
     } else {
       (S.hubDetailFiles || []).forEach((f, idx) => {
         const installed = isLocalFilePresent(f.name);
         html += '<div class="hub-file-row">' +
           '<div class="hub-file-info">' +
-            '<div class="hub-file-name">' + esc(f.name) + '</div>' +
+            '<div class="hub-file-name">' + esc(f.path || f.name) + '</div>' +
             '<div class="hub-file-sub">' + (installed ? '✅ 已安装' : '未安装') + (f.size > 0 ? (' · ' + esc(fmtBytes(f.size))) : '') + (f.hint ? (' · ' + esc(f.hint)) : '') + '</div>' +
           '</div>' +
-          '<button class="hub-dl-btn' + (installed ? ' done' : '') + '" data-act="hubDownloadDetailFile" data-idx="' + idx + '">' + (installed ? '重下' : '下载') + '</button>' +
+          '<button class="hub-dl-btn' + (installed ? ' done' : '') + '" data-act="hubDownloadDetailFile" data-idx="' + idx + '">' + (installed ? '重新下载' : '下载') + '</button>' +
         '</div>';
       });
     }
@@ -4064,7 +3893,7 @@
     if (S.hubDetailItem) return renderHubDetailView();
 
     const mode = S.hubMode || 'text';
-    const mirror = S.hubMirror || 'huggingface';
+    const mirror = S.hubMirror === 'civitai' ? 'civitai' : 'hf-mirror';
     const cat = S.hubCategory || 'all';
     const base = S.hubBaseModel || 'Anima';
     const sort = S.hubSort || 'downloads';
@@ -4108,7 +3937,6 @@
         (mode !== 'text'
           ? '<button class="hub-src-pill' + (mirror === 'civitai' ? ' active' : '') + '" data-act="hubSetMirror" data-mirror="civitai">CivitAI</button>'
           : '') +
-        '<button class="hub-src-pill' + (mirror === 'huggingface' ? ' active' : '') + '" data-act="hubSetMirror" data-mirror="huggingface">Hugging Face</button>' +
         '<button class="hub-src-pill' + (mirror === 'hf-mirror' ? ' active' : '') + '" data-act="hubSetMirror" data-mirror="hf-mirror">国内镜像</button>' +
       '</div>' +
       '<select id="hubSortSel" class="hub-sort-sel">' +
@@ -4184,7 +4012,7 @@
     const localFiles = NS.downloader ? (NS.downloader.listModels(curDir) || []) : [];
     html += '<div class="h2" style="margin:6px 0 0">本机已下载（' + esc(curDir) + '/）</div>';
     if (!localFiles.length) {
-      html += '<div class="card muted" style="font-size:11.5px;margin:0">暂无已下载文件。下载后保存在公开目录，可被其他本地引擎或 MT 管理器直接导入调用。</div>';
+      html += '<div class="card muted" style="font-size:11.5px;margin:0">暂无已下载文件。下载保存在应用外部目录的 NovelStudio/models 下（Android/data/app.localdeploy/files/NovelStudio/models），可被文件管理器查看。</div>';
     } else {
       localFiles.forEach((lf) => {
         html += '<div class="hub-file-row">' +
@@ -4651,7 +4479,6 @@
     h += '<div class="ld-set-card"><div class="ld-set-h">App设置</div>' +
       '<div class="ld-set-row"><div class="ld-set-main ld-set-t">🌐 语言</div>' +
       '<select class="ld-select" id="ldLang"><option value="zh"' + ((pp.language || 'zh') === 'zh' ? ' selected' : '') + '>中文 (ZH)</option><option value="en"' + (pp.language === 'en' ? ' selected' : '') + '>English (EN)</option></select></div>' +
-      ldToggle('darkMode', '🌙 深色模式', '') +
       ldToggle('tts', '文本转语音', '朗读助手回复。') +
       ldToggle('voiceInput', '语音输入', '在聊天中点击麦克风即可语音输入，使用手机系统语音识别转写（可能需要网络，取决于系统引擎）。') +
       '<div class="ld-set-row col"><div class="ld-set-t">说话语言</div><div class="ld-set-s">自动检测</div></div>' +
@@ -4702,22 +4529,13 @@
   function renderSettingsView() {
     setTopTitle('设置', false);
     const st = settings();
-    const curTheme = findTheme(st.theme || 'editorial_sage');
     const ui = st.uiPrefs || {};
     const wp = st.writingPrefs || {};
     const scaleOpts = [['sm', '标准 (100%)'], ['md', '偏大 (108%)'], ['lg', '大号 (118%)'], ['xl', '特大 (128%)']].map(([v, l]) =>
       '<option value="' + v + '"' + ((ui.uiScale || 'sm') === v ? ' selected' : '') + '>' + l + '</option>').join('');
-    const lightThemeOpts = THEMES.filter((t) => NS.themeIcons.meta(t.id).lightBg).map((t) =>
-      '<option value="' + t.id + '"' + ((ui.lightTheme || 'editorial_sage') === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
-    const darkThemeOpts = THEMES.filter((t) => !NS.themeIcons.meta(t.id).lightBg).map((t) =>
-      '<option value="' + t.id + '"' + ((ui.darkTheme || 'obsidian_dark') === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('');
 
     let html = renderPocketSettings() + '<div class="h2">小说与生图设置</div>' +
       '<div class="card">' +
-        '<div class="row" style="margin-bottom:10px">' +
-          '<div style="flex:1"><div style="font-weight:600">默认题材风格</div><div class="sub">' + esc(curTheme.name) + '</div></div>' +
-          '<button class="btn ghost sm" data-act="openThemes">🎨 切换风格</button>' +
-        '</div>' +
         '<div class="row">' +
           '<label class="field" style="flex:1">全局界面字号<select id="setUiScale">' + scaleOpts + '</select></label>' +
           '<label class="field" style="flex:1">每日码字目标<input type="number" id="setDailyTarget" value="' + esc(st.dailyTarget || 4000) + '"></label>' +
@@ -4728,11 +4546,6 @@
         '</div>' +
         '<label class="switch" style="margin:6px 0"><input type="checkbox" id="setKeepScreen"' + (ui.keepScreenOn ? ' checked' : '') + '> 写作与 AI 生成时保持屏幕常亮</label>' +
         '<label class="switch" style="margin:6px 0"><input type="checkbox" id="setAutoIndent"' + (ui.autoIndent !== false ? ' checked' : '') + '> 一键排版时自动首行缩进两格</label>' +
-        '<label class="switch" style="margin:6px 0 8px"><input type="checkbox" id="setFollowDark"' + (ui.followSystemDark ? ' checked' : '') + '> 跟随系统深浅色自动切换主题</label>' +
-        '<div class="row">' +
-          '<label class="field" style="flex:1;margin:0">白天主题<select id="setLightTheme">' + lightThemeOpts + '</select></label>' +
-          '<label class="field" style="flex:1;margin:0">夜间主题<select id="setDarkTheme">' + darkThemeOpts + '</select></label>' +
-        '</div>' +
         (st.customCss ? '<div style="margin-top:10px"><button class="btn danger sm" data-act="clearCustomCss">↺ 恢复默认界面（清除 AI 自定义样式）</button></div>' : '') +
       '</div>';
 
@@ -4758,7 +4571,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.2.8 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.3.0 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -4778,7 +4591,7 @@
     if (ldSp) ldSp.addEventListener('change', () => { pocketPrefs().searchProvider = ldSp.value; NS.store.saveSettings(settings()); renderSettingsView(); });
     const ldPort = $('ldApiPort');
     if (ldPort) ldPort.addEventListener('change', () => { pocketPrefs().apiPort = parseInt(ldPort.value, 10) || 8080; NS.store.saveSettings(settings()); syncNativePrefs(); renderSettingsView(); });
-    ['setUiScale', 'setEdFs', 'setEdLh', 'setKeepScreen', 'setAutoIndent', 'setFollowDark', 'setLightTheme', 'setDarkTheme'].forEach((id) => {
+    ['setUiScale', 'setEdFs', 'setEdLh', 'setKeepScreen', 'setAutoIndent'].forEach((id) => {
       const el = $(id);
       if (el) el.addEventListener('change', () => saveSettingsView());
     });
@@ -4786,6 +4599,12 @@
 
   function saveSettingsView() {
     const st = settings();
+    st.theme = 'localdeploy_dark';
+    if (st.uiPrefs) {
+      delete st.uiPrefs.followSystemDark;
+      delete st.uiPrefs.lightTheme;
+      delete st.uiPrefs.darkTheme;
+    }
     document.querySelectorAll('#main .card[data-bi]').forEach((card) => {
       const i = parseInt(card.getAttribute('data-bi'), 10);
       const b = st.textBackends[i];
@@ -4807,9 +4626,6 @@
         editorLineHeight: $('setEdLh') ? (parseFloat($('setEdLh').value) || 1.9) : (prevUi.editorLineHeight || 1.9),
         keepScreenOn: $('setKeepScreen') ? $('setKeepScreen').checked : !!prevUi.keepScreenOn,
         autoIndent: $('setAutoIndent') ? $('setAutoIndent').checked : (prevUi.autoIndent !== false),
-        followSystemDark: $('setFollowDark') ? $('setFollowDark').checked : !!prevUi.followSystemDark,
-        lightTheme: $('setLightTheme') ? $('setLightTheme').value : (prevUi.lightTheme || 'editorial_sage'),
-        darkTheme: $('setDarkTheme') ? $('setDarkTheme').value : (prevUi.darkTheme || 'obsidian_dark'),
       });
     }
     if ($('setWpTokens') || $('setWpTemp') || $('setWpPrompt')) {
@@ -4822,8 +4638,7 @@
     }
     S.settings = st;
     NS.store.saveSettings(st);
-    applyTheme(activeThemeId());
-    applyUiPrefs();
+    applyTheme();
     applyUiPrefs();
     NS.toast('设置已保存并立即生效');
   }
@@ -4856,52 +4671,11 @@
   const ACTIONS = {
     back: () => window.__onBack(),
     closeOverlay: () => closeOverlay(),
-    openThemes: () => openThemePicker(),
     topRightAct: () => {
       if (S.view === 'writing') openStatusControlSheet();
       else setView('settings');
     },
     openStatusControl: () => openStatusControlSheet(),
-    setThemeScope: (el) => {
-      S.themeScope = el.getAttribute('data-scope') || 'global';
-      openThemePicker();
-    },
-    clearBookTheme: () => {
-      if (!(S.view === 'writing' && S.book)) return;
-      const meta = NS.store.readBookMeta(S.book);
-      delete meta.theme;
-      NS.store.writeBookMeta(S.book, meta);
-      const gid = S.settings.theme || 'editorial_sage';
-      const gth = findTheme(gid);
-      applyTheme(gid);
-      NS.toast('已恢复跟随全局：' + gth.name);
-      openThemePicker();
-      render();
-    },
-    pickTheme: (el) => {
-      const id = el.getAttribute('data-theme');
-      const th = findTheme(id);
-      if (S.view === 'writing' && S.book && S.themeScope === 'book') {
-        const meta = NS.store.readBookMeta(S.book);
-        meta.theme = th.id;
-        NS.store.writeBookMeta(S.book, meta);
-        NS.toast('本书风格：' + th.name);
-        applyTheme(th.id);
-      } else {
-        S.settings.theme = th.id;
-        NS.store.saveSettings(S.settings);
-        const bm = (S.view === 'writing' && S.book) ? NS.store.readBookMeta(S.book) : null;
-        if (bm && bm.theme) {
-          NS.toast('全局风格已改为：' + th.short + '（本书仍单独使用「' + findTheme(bm.theme).short + '」）');
-          applyTheme(bm.theme);
-        } else {
-          NS.toast('全局风格：' + th.name);
-          applyTheme(th.id);
-        }
-      }
-      closeOverlay();
-      render();
-    },
     quickPickBackend: (el) => {
       const name = el.getAttribute('data-name');
       S.settings.defaultTextBackend = name;
@@ -4982,10 +4756,10 @@
       ACTIONS.hubSearch(null, true);
     },
     hubSetMirror: (el) => {
-      const mr = el.getAttribute('data-mirror') || 'hf-mirror';
+      const mr = el.getAttribute('data-mirror') === 'civitai' ? 'civitai' : 'hf-mirror';
       S.hubMirror = mr;
       S.hubDetailCache = {};
-      NS.toast('已切换源站：' + (mr === 'civitai' ? 'CivitAI' : (mr === 'huggingface' ? 'Hugging Face 官方' : 'hf-mirror 国内镜像')));
+      NS.toast('已切换源站：' + (mr === 'civitai' ? 'CivitAI' : 'hf-mirror 国内镜像'));
       if (S.hubResults !== null || S.hubMode === 'lora') {
         ACTIONS.hubSearch(null, true);
       } else {
@@ -5034,7 +4808,7 @@
         return;
       }
       const mode = S.hubMode || 'text';
-      const mirror = S.hubMirror || 'huggingface';
+      const mirror = S.hubMirror === 'civitai' ? 'civitai' : 'hf-mirror';
       const sort = S.hubSort || 'downloads';
       const baseMeta = HUB_BASE_MODELS.find((b) => b.key === S.hubBaseModel) || HUB_BASE_MODELS[0];
 
@@ -6105,7 +5879,7 @@
     ldToggle: (el) => {
       const k = el.getAttribute('data-key'); const pp = pocketPrefs();
       pp[k] = !pp[k]; NS.store.saveSettings(settings());
-      if (k === 'darkMode') { const st2 = settings(); st2.theme = pp[k] ? 'obsidian_dark' : 'editorial_sage'; NS.store.saveSettings(st2); if (NS.applyTheme) NS.applyTheme(st2.theme); }
+      if (k === 'darkMode') { const st2 = settings(); st2.theme = 'localdeploy_dark'; NS.store.saveSettings(st2); applyTheme(); }
       if (k === 'apiServer' || k === 'apiLan' || k === 'autoRelease') syncNativePrefs();
       if (k === 'tts' && !pp[k]) NS.speech.stopSpeak();
       if (k === 'handsFree' && !pp[k]) { S.handsFreeActive = false; NS.speech.stopVoice(); NS.speech.stopSpeak(); }
@@ -6203,10 +5977,8 @@
     navModels: () => { S.modelTab = 'text'; setView('engine'); },
     navSettings: () => setView('settings'),
     newBook: () => {
-      const themeOpts = '<option value="">跟随全局默认</option>' + THEMES.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
       openOverlay('<div class="grab"></div><h3>新建书</h3>' +
         '<label class="field">书名<input type="text" id="nbTitle" placeholder="例如：规则怪谈之从精神病院开始的求生之路"></label>' +
-        '<label class="field">专属题材风格（可随时切换）<select id="nbTheme">' + themeOpts + '</select></label>' +
         '<label class="field">文风要求（可随时改）<textarea id="nbStyle" rows="3">用具体的动作、神态和五感细节推进剧情；直接输出小说正文，不写解释或段末总结；保留中文弯引号“”。</textarea></label>' +
         '<div class="actions"><button class="btn primary" data-act="newBookConfirm">创建</button></div><div class="muted" style="text-align:center;margin-top:10px">点空白处取消</div>');
       setTimeout(() => { const i = $('nbTitle'); if (i) i.focus(); }, 100);
@@ -6218,12 +5990,6 @@
         const slug = NS.store.createBook(title);
         const style = $('nbStyle') && $('nbStyle').value.trim();
         if (style) NS.store.writeStyle(slug, style);
-        const th = $('nbTheme') && $('nbTheme').value;
-        if (th) {
-          const meta = NS.store.readBookMeta(slug);
-          meta.theme = th;
-          NS.store.writeBookMeta(slug, meta);
-        }
         closeOverlay(); openBook(slug);
       } catch (e) { NS.toast(e.message || '创建失败'); }
     },
@@ -6899,7 +6665,7 @@
     if (!msgs.length) {
       return '<div class="muted" style="text-align:center;padding:24px 10px;line-height:1.8">' +
         '你好！我是「LocalDeploy」AI 创作助手。<br>开启上方权限后，可以直接让我：<br>' +
-        '• 提炼/创建角色卡与世界书<br>• 构思大纲、伏笔与本章蓝图<br>• 调整界面主题、字号或自定义外观样式' +
+        '• 提炼/创建角色卡与世界书<br>• 构思大纲、伏笔与本章蓝图<br>• 调整编辑器字号、行距或自定义外观样式' +
       '</div>';
     }
     return msgs.map((m, mi) => {
@@ -6933,8 +6699,8 @@
     const perms = NS.assistant.getPerms();
 
     const quickPrompts = bookSlug
-      ? ['帮我从当前章提取角色卡', '为本书生成一个世界书条目', '帮我梳理接下来的剧情大纲', '把编辑器字号调大到19px', '换一套适合本书的界面风格']
-      : ['帮我构思一本新书大纲', '把界面字体调大一点', '切换到西幻史诗主题'];
+      ? ['帮我从当前章提取角色卡', '为本书生成一个世界书条目', '帮我梳理接下来的剧情大纲', '把编辑器字号调大到19px', '把编辑器行距调到2.0']
+      : ['帮我构思一本新书大纲', '把界面字体调大一点', '帮我列一个三幕式大纲'];
 
     openOverlay(
       '<div class="ai-chat-sheet">' +
@@ -7048,13 +6814,6 @@
     }, 600);
   });
 
-  try {
-    const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
-    if (mq && mq.addEventListener) mq.addEventListener('change', () => {
-      const st = settings();
-      if (st && st.uiPrefs && st.uiPrefs.followSystemDark) applyTheme(activeThemeId());
-    });
-  } catch (e) {}
 
   NS.app = { S, THEMES, applyTheme, applyUiPrefs, render, setView, openBook };
 })();

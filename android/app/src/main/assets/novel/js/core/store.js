@@ -8,7 +8,7 @@
     ],
     defaultTextBackend: '',
     defaultRatio: '3:4',
-    theme: 'editorial_sage',
+    theme: 'localdeploy_dark',
     dailyTarget: 4000,
     dailyStats: { date: '', words: 0 },
     engine: { backend: 'local_dream', type: 'sdxl', port: 8081, lowram: true, model: '' },
@@ -29,6 +29,13 @@
     const s = NS.fs.readJson(settingsPath(), null);
     if (!s) return JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
     const merged = Object.assign(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)), s);
+    // 统一黑紫风：旧题材主题设置一律忽略并清理
+    merged.theme = 'localdeploy_dark';
+    if (merged.uiPrefs) {
+      delete merged.uiPrefs.followSystemDark;
+      delete merged.uiPrefs.lightTheme;
+      delete merged.uiPrefs.darkTheme;
+    }
     merged.engine = Object.assign({}, DEFAULT_SETTINGS.engine, s.engine || {});
     merged.kengine = Object.assign({}, DEFAULT_SETTINGS.kengine, s.kengine || {});
     merged.sd = Object.assign({}, DEFAULT_SETTINGS.sd, s.sd || {});
@@ -45,7 +52,17 @@
     }
     return merged;
   }
-  function saveSettings(s) { return NS.fs.writeJson(settingsPath(), s); }
+  function saveSettings(s) {
+    if (s) {
+      s.theme = 'localdeploy_dark';
+      if (s.uiPrefs) {
+        delete s.uiPrefs.followSystemDark;
+        delete s.uiPrefs.lightTheme;
+        delete s.uiPrefs.darkTheme;
+      }
+    }
+    return NS.fs.writeJson(settingsPath(), s);
+  }
 
   function addDailyWords(delta) {
     if (!delta || delta <= 0) return;
@@ -115,7 +132,6 @@
       defaultStyleFile: '设定集/文风规则.md',
       defaultTextBackend: readSettings().defaultTextBackend || '',
       defaultRatio: readSettings().defaultRatio || '3:4',
-      theme: '',
       chapters: [],
       wordCounts: {},
     };

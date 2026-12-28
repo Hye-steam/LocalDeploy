@@ -17,8 +17,13 @@
  * - llamaStatus/engineStatus are synchronous in the old interface, so
  *   they return a cache that RN keeps fresh (window.__nsLlamaCache /
  *   __nsEngineCache) and trigger a throttled refresh post.
- * - Everything else (kengine, mlkit, downloader, apiServer, speech,
- *   pickers) returns safe defaults / clear errors instead of undefined.
+ * - downloader: downloadFile/downloadCancel/deleteLocalFile post to RN,
+ *   which runs the native DownloadEngine (hf-mirror -> ModelScope ->
+ *   huggingface.co fallback) into app-external NovelStudio/models and
+ *   injects window.__nsDownloadProgress + a real local-models cache
+ *   (window.__nsSetLocalModelsCache) for listLocalModels.
+ * - Everything else (kengine, mlkit, apiServer, speech, pickers)
+ *   returns safe defaults / clear errors instead of undefined.
  *
  * Known limit: localStorage in Android WebView is capped (~5-10MB per
  * origin depending on device), so book text is fine but many generated
@@ -141,6 +146,28 @@ export const NATIVE_SHIM_JS = `
   var engineCache = window.__nsEngineCache || {running: false, external: true, type: 'sdxl', lastError: 'Local Dream 为外部 App 模式：请先打开 Local Dream 并加载模型（默认 127.0.0.1:8081）'};
   var lastProbe = 0;
   var lastLlamaQuery = 0;
+  var localModelsCache = {};
+  var lastListQuery = 0;
+  window.__nsSetLocalModelsCache = function (obj) {
+    localModelsCache = obj || {};
+  };
+  function requestLocalModels() {
+    var now = Date.now();
+    if (now - lastListQuery < 3000) return;
+    lastListQuery = now;
+    post({type: 'listLocalModels'});
+  }
+  function cachedLocalFile(path) {
+    var p = norm(path);
+    var dirs = Object.keys(localModelsCache);
+    for (var i = 0; i < dirs.length; i++) {
+      var list = localModelsCache[dirs[i]] || [];
+      for (var j = 0; j < list.length; j++) {
+        if (list[j] && list[j].path === p && !list[j].isPart) return list[j];
+      }
+    }
+    return null;
+  }
   window.__nsSetLlamaCache = function (obj) { llamaCache = obj || llamaCache; };
   window.__nsSetEngineCache = function (obj) { engineCache = obj || engineCache; };
   function probeEngine(port, announce) {
@@ -184,7 +211,7 @@ export const NATIVE_SHIM_JS = `
       return existed;
     },
     fsExists: function (path) {
-      return !!readEntry(path) || isDir(path);
+      return !!readEntry(path) || isDir(path) || !!cachedLocalFile(path);
     },
     fsMkdir: function (path) {
       var p = norm(path);
@@ -307,17 +334,41 @@ export const NATIVE_SHIM_JS = `
     mlkitStatus: function () {
       return JSON.stringify({available: false, ready: false});
     },
-    // downloader: model downloads happen on PocketPal's Models page.
-    // downloadFile is omitted on purpose so bridge.js reports a clear error.
-    downloadCancel: function () {},
+    // downloader: RN runs the native DownloadEngine (mirror fallback)
+    // and reports back via window.__nsDownloadProgress (bridge.js).
+    downloadFile: function (id, url, destPath) {
+      post({type: 'downloadFile', id: id, url: String(url || ''), destPath: String(destPath || '')});
+    },
+    downloadCancel: function (id) { post({type: 'downloadCancel', id: id}); },
     listLocalModels: function (dirPath) {
+      var dir = norm(dirPath || '/sdcard/NovelStudio/models');
+      if (Object.prototype.hasOwnProperty.call(localModelsCache, dir)) {
+        return JSON.stringify(localModelsCache[dir] || []);
+      }
+      requestLocalModels();
       try {
-        return JSON.stringify(JSON.parse(fsList(dirPath || '/novel/models')).map(function (f) {
-          return {name: f.name, path: norm(dirPath || '/novel/models') + '/' + f.name, size: f.size, isDir: f.isDir, mtime: f.mtime};
+        return JSON.stringify(JSON.parse(fsList(dir)).map(function (f) {
+          return {name: f.name, path: dir + '/' + f.name, size: f.size, isDir: f.isDir, mtime: f.mtime};
         }));
       } catch (e) { return '[]'; }
     },
-    deleteLocalFile: function (path) { return window.Native.fsDelete(path); },
+    deleteLocalFile: function (path) {
+      var p = norm(path);
+      var isModelPath =
+        p.indexOf('/sdcard/NovelStudio/models/') === 0 ||
+        p.indexOf('/novel/models/') === 0 ||
+        !!cachedLocalFile(p);
+      if (isModelPath) {
+        Object.keys(localModelsCache).forEach(function (dir) {
+          localModelsCache[dir] = (localModelsCache[dir] || []).filter(function (f) {
+            return f.path !== p && f.path !== p + '.part';
+          });
+        });
+        post({type: 'deleteLocalFile', path: p});
+        return true;
+      }
+      return window.Native.fsDelete(path);
+    },
     // pickers: not available inside the WebView module yet
     pickDirectory: function (kind) {
       post({type: 'toast', msg: '暂不支持选择手机文件夹'});

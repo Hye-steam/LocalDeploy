@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 
 import * as RNFS from '@dr.pogodin/react-native-fs';
+import DeviceInfo from 'react-native-device-info';
 
 import {useIsFocused} from '@react-navigation/native';
 import {observer} from 'mobx-react';
@@ -64,8 +65,14 @@ type NovelDownloadJob = {
 // which needs no storage permission and is visible in file managers.
 const NOVEL_MODEL_DIRS: {logical: string; rel: string}[] = [
   {logical: '/sdcard/NovelStudio/models', rel: 'NovelStudio/models'},
-  {logical: '/sdcard/NovelStudio/models/image', rel: 'NovelStudio/models/image'},
-  {logical: '/sdcard/NovelStudio/models/loras', rel: 'NovelStudio/models/loras'},
+  {
+    logical: '/sdcard/NovelStudio/models/image',
+    rel: 'NovelStudio/models/image',
+  },
+  {
+    logical: '/sdcard/NovelStudio/models/loras',
+    rel: 'NovelStudio/models/loras',
+  },
   {logical: '/novel/models', rel: 'NovelStudio/models'},
   {logical: '/novel/models/whisper', rel: 'NovelStudio/models/whisper'},
 ];
@@ -93,6 +100,16 @@ function novelPhysicalPath(logical: string): string {
   return `${base}/NovelStudio/downloads/${name}`;
 }
 
+// Total RAM (bytes), resolved once; 0 until DeviceInfo answers. The novel
+// web app uses deviceTier + ramBytes to recommend text/image models by
+// device class, mirroring the native Models page.
+let cachedRamBytes = 0;
+DeviceInfo.getTotalMemory()
+  .then(bytes => {
+    cachedRamBytes = bytes;
+  })
+  .catch(() => {});
+
 function llamaStatus() {
   const running = !!modelStore.engine;
   return {
@@ -101,6 +118,11 @@ function llamaStatus() {
     modelName: running ? (modelStore.activeModel?.name ?? '') : '',
     modelPath: '',
     lastError: running ? '' : '请先到「模型」页加载模型',
+    deviceTier: modelStore.deviceTier,
+    ramBytes: cachedRamBytes,
+    recommended: {
+      totalMB: cachedRamBytes ? Math.round(cachedRamBytes / 1048576) : 0,
+    },
   };
 }
 
@@ -196,11 +218,7 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
       };
       const progressSub = emitter.addListener(
         'onDownloadProgress',
-        (event: {
-          downloadId: string;
-          bytesWritten: number;
-          totalBytes: number;
-        }) => {
+        (event: any) => {
           const webId = findWebId(event.downloadId);
           if (!webId) {
             return;
@@ -233,7 +251,7 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
       );
       const completeSub = emitter.addListener(
         'onDownloadComplete',
-        async (event: {downloadId: string; filePath: string}) => {
+        async (event: any) => {
           const webId = findWebId(event.downloadId);
           if (!webId) {
             return;
@@ -255,7 +273,7 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
       );
       const failedSub = emitter.addListener(
         'onDownloadFailed',
-        (event: {downloadId: string; error: string}) => {
+        (event: any) => {
           const webId = findWebId(event.downloadId);
           if (!webId) {
             return;
@@ -319,9 +337,9 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
           });
           job.nativeId = response.downloadId;
           if (job.cancelled) {
-            await NativeDownloadModule.cancelDownload(response.downloadId).catch(
-              () => false,
-            );
+            await NativeDownloadModule.cancelDownload(
+              response.downloadId,
+            ).catch(() => false);
             downloadsRef.current.delete(webId);
             emitDownload(webId, {status: 'aborted', done: 0, total: 0});
             return;
@@ -333,8 +351,7 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
             status: 'error',
             done: 0,
             total: 0,
-            error:
-              error instanceof Error ? error.message : '下载启动失败',
+            error: error instanceof Error ? error.message : '下载启动失败',
           });
         }
       },

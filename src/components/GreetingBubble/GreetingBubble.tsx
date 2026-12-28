@@ -1,5 +1,5 @@
 import React, {useMemo} from 'react';
-import {Text, View} from 'react-native';
+import {Image, Text, View} from 'react-native';
 
 import {useTheme} from '../../hooks';
 
@@ -32,7 +32,12 @@ export const GreetingBubble: React.FC<GreetingBubbleProps> = ({text}) => {
 
   return (
     <View style={styles.container} testID="greeting-bubble">
-      <Text style={styles.icon}>👋</Text>
+      <Image
+        source={require('../../assets/vanta-avatar.jpg')}
+        style={styles.avatar}
+        resizeMode="cover"
+        accessibilityRole="image"
+      />
       <Text style={styles.text}>{text}</Text>
     </View>
   );

@@ -11,7 +11,7 @@ describe('UIStore', () => {
     uiStore.setAutoNavigateToChat(true);
     uiStore.setDisplayMemUsage(false);
     uiStore.setValue('modelsScreen', 'filters', []);
-    uiStore.setLanguage('en');
+    uiStore.setLanguage('zh');
   });
 
   it('should initialize with default values', () => {
@@ -20,6 +20,7 @@ describe('UIStore', () => {
         filters: [],
         expandedGroups: {
           [UIStore.GROUP_KEYS.READY_TO_USE]: true,
+          [UIStore.GROUP_KEYS.AVAILABLE_TO_DOWNLOAD]: true,
         },
       },
     });
@@ -59,8 +60,8 @@ describe('UIStore', () => {
   });
 
   describe('language', () => {
-    it('should default to en', () => {
-      expect(uiStore.language).toBe('en');
+    it('should default to zh', () => {
+      expect(uiStore.language).toBe('zh');
     });
 
     it('should set language correctly', () => {
@@ -68,11 +69,11 @@ describe('UIStore', () => {
       expect(uiStore.language).toBe('ja');
     });
 
-    it('should fall back to en for unknown language', () => {
+    it('should fall back to zh for unknown language', () => {
       // Simulate a persisted language value that is no longer supported
       // @ts-ignore - Testing invalid input
       uiStore._language = 'xx';
-      expect(uiStore.language).toBe('en');
+      expect(uiStore.language).toBe('zh');
     });
 
     it('should return correct l10n translations for selected language', () => {
@@ -85,10 +86,10 @@ describe('UIStore', () => {
       expect(uiStore.l10n).toBe(l10n.en);
     });
 
-    it('should return en translations when language is unknown (fallback)', () => {
+    it('should return zh translations when language is unknown (fallback)', () => {
       // @ts-ignore - Testing invalid input
       uiStore._language = 'xx';
-      expect(uiStore.l10n).toBe(l10n.en);
+      expect(uiStore.l10n).toBe(l10n.zh);
     });
 
     it('supportedLanguages getter returns from locales registry', () => {

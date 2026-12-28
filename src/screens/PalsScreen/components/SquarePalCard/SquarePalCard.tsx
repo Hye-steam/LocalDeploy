@@ -145,6 +145,7 @@ const PalThumbnail: React.FC<{
   const thumbnailUrl = pal.thumbnail_url
     ? getFullThumbnailUri(pal.thumbnail_url)
     : undefined;
+  const isVantaPal = !isPalsHubPal(pal) && pal.name === 'Vanta';
 
   // Get pal colors for gradient background (local pals only)
   const palColors = isLocalPal(pal) ? pal.color : null;
@@ -186,6 +187,12 @@ const PalThumbnail: React.FC<{
       {thumbnailUrl ? (
         <Image
           source={{uri: thumbnailUrl}}
+          style={styles.thumbnailImage}
+          resizeMode="cover"
+        />
+      ) : isVantaPal ? (
+        <Image
+          source={require('../../../../assets/vanta-avatar.jpg')}
           style={styles.thumbnailImage}
           resizeMode="cover"
         />

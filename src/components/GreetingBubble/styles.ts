@@ -22,9 +22,10 @@ export const createStyles = (colors: {
       alignItems: 'flex-start',
       gap: 10,
     },
-    icon: {
-      fontSize: 16,
-      marginTop: 1,
+    avatar: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
     },
     text: {
       flex: 1,

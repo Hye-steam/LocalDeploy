@@ -27,6 +27,6 @@ export const createStyles = ({theme}: {theme: Theme}) =>
     logo: {
       width: 112,
       height: 112,
-      borderRadius: 30,
+      borderRadius: 56,
     },
   });

@@ -3194,6 +3194,52 @@
     },
   ];
 
+
+  // ---- 生图按机型推荐（与文本模型同一套设备档位） ----
+  // 档位来自原生 deviceRules 分类（low/mid/high/flagship），经 llamaStatus
+  // 桥注入；拿不到档位时按总内存兜底分档。
+  function deviceTierInfo() {
+    let tier = null; let ramGB = 0;
+    try {
+      const st = (NS.llama && NS.llama.status) ? NS.llama.status() : {};
+      tier = st.deviceTier || null;
+      const bytes = st.ramBytes || ((st.recommended && st.recommended.totalMB) ? st.recommended.totalMB * 1048576 : 0);
+      if (bytes) ramGB = bytes / 1073741824;
+    } catch (e) {}
+    if (!tier) {
+      if (ramGB >= 11) tier = 'flagship';
+      else if (ramGB >= 7.5) tier = 'high';
+      else if (ramGB >= 5.5) tier = 'mid';
+      else if (ramGB > 0) tier = 'low';
+      else tier = 'mid';
+    }
+    return { tier, ramGB };
+  }
+  const IMAGE_TIER_REC = {
+    low: { label: '低配', engine: 'Local Dream · SD 1.5 CPU', base: 'SD 1.5', model: 'SD 1.5 轻量底模', size: '512×512', why: '内存小先保证能出图，512 分辨率最稳；想要更好画质可用云端 API。' },
+    mid: { label: '中配', engine: 'Local Dream · SDXL MNN', base: 'SDXL', model: 'SDXL / Anima Turbo', size: '768×768', why: '中配跑 SDXL MNN 或 Anima Turbo 速度画质均衡。' },
+    high: { label: '高配', engine: 'Local Dream · SDXL NPU / Kengine', base: 'Anima', model: 'Anima / FLUX.2 Klein 4B', size: '1024×1024', why: '高配可上 Anima 二次元主力底座或 FLUX.2 Klein 写实底座。' },
+    flagship: { label: '旗舰', engine: 'Kengine · NPU', base: 'Anima', model: 'Anima Aesthetic / MOSS-Image / FLUX.2 Klein 4B', size: '1024×1024+', why: '旗舰内存充足，Anima 高画质版、MOSS-Image 中文渲染都可跑满。' },
+  };
+  function imageTierRec() {
+    const info = deviceTierInfo();
+    return Object.assign({ tier: info.tier, ramGB: info.ramGB }, IMAGE_TIER_REC[info.tier] || IMAGE_TIER_REC.mid);
+  }
+  function renderImageTierRecCard() {
+    const rec = imageTierRec();
+    const ramTxt = rec.ramGB ? (' · 约 ' + rec.ramGB.toFixed(0) + 'GB 内存') : '';
+    return '<div class="card" style="border-color:var(--acc)">' +
+      '<div class="row" style="align-items:center;gap:8px">' +
+        '<div style="flex:1;font-weight:700">📱 本机推荐生图</div>' +
+        '<span class="pill" style="background:var(--acc);color:#fff">推荐 · ' + esc(rec.label) + '档</span>' +
+      '</div>' +
+      '<div class="sub" style="margin-top:6px">检测档位：' + esc(rec.label) + '（' + esc(rec.tier) + '）' + esc(ramTxt) + '</div>' +
+      '<div style="margin-top:6px;font-size:13px">引擎：<strong>' + esc(rec.engine) + '</strong><br>底模：<strong>' + esc(rec.model) + '</strong> · 建议分辨率 ' + esc(rec.size) + '</div>' +
+      '<div class="muted" style="font-size:11.5px;margin-top:6px">' + esc(rec.why) + '</div>' +
+      '<div class="actions row" style="margin-top:10px"><button class="btn primary sm" data-act="hubJumpImage">🎨 去下载推荐底模</button></div>' +
+    '</div>';
+  }
+
   function detectCurrentImageBase() {
     const st = settings() || {};
     const eng = st.engine || {};
@@ -3955,6 +4001,9 @@
         '<button class="hub-chip' + (S.hubQuery === 'Qwen3 8B abliterated' ? ' active' : '') + '" data-act="hubQuickTag" data-q="Qwen3 8B abliterated">Qwen3 8B</button>' +
         '<button class="hub-chip' + (S.hubQuery === 'Dolphin 3.0 8B' ? ' active' : '') + '" data-act="hubQuickTag" data-q="Dolphin 3.0 8B">Dolphin 8B</button>' +
       '</div>';
+    } else if (mode === 'image') {
+      const rec = imageTierRec();
+      html += '<div class="muted" style="font-size:11px;padding:0 4px">📱 本机' + esc(rec.label) + '档推荐：<strong>' + esc(rec.model) + '</strong>（' + esc(rec.engine) + '），带「本机推荐」徽章的底模优先下。</div>';
     } else if (mode === 'lora') {
       const curBase = detectCurrentImageBase();
       html += '<div class="muted" style="font-size:11px;padding:0 4px">当前生图引擎识别底座：<strong>' + esc(curBase) + '</strong> · 点任意卡片可看样图、作者解说与触发词</div>';
@@ -3995,6 +4044,7 @@
             '<div class="hub-item-title">' + esc(it.title) + '</div>' +
             '<div class="hub-item-badges">' +
               '<span class="hub-base-tag">' + esc(it.base || guessBaseTag(it)) + '</span>' +
+              (mode === 'image' && (it.base || guessBaseTag(it)) === imageTierRec().base ? '<span class="pill" style="background:var(--acc);color:#fff;font-size:10px">本机推荐</span>' : '') +
               '<span class="hub-item-meta">作者 ' + esc(it.author) +
                 (it.downloads ? (' · ' + esc(fmtCountShort(it.downloads)) + ' 下载') : '') +
                 (it.likes ? (' · ❤️ ' + esc(fmtCountShort(it.likes))) : '') +
@@ -4256,6 +4306,7 @@
       '<button class="hub-img-quick-btn" data-act="hubJumpImage">🎨 下载生图底模</button>' +
       '<button class="hub-img-quick-btn" data-act="hubJumpLora">🧩 获取适配 LoRA</button>' +
     '</div>';
+    html += renderImageTierRecCard();
 
     if (backendKind === 'remote') {
       const rc = (st.engine && st.engine.remote) || {};

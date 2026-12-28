@@ -35,6 +35,19 @@ export const createStyles = (theme: Theme, insets: EdgeInsets) =>
     headerContent: {
       gap: theme.spacing.default,
     },
+    avatar: {
+      width: 96,
+      height: 96,
+      borderRadius: 48,
+    },
+    creditText: {
+      ...theme.fonts.bodySmall,
+      color: theme.colors.onSurfaceVariant,
+      textAlign: 'center',
+      paddingHorizontal: theme.spacing.default * 2,
+      paddingBottom: theme.spacing.default * 1.5,
+      opacity: 0.7,
+    },
     title: {
       ...theme.fonts.headlineLarge,
       color: theme.colors.onSurface,

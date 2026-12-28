@@ -39,8 +39,12 @@ export class UIStore {
   colorScheme: 'light' | 'dark' =
     Appearance.getColorScheme() === 'dark' ? 'dark' : 'light';
 
-  // Current selected language (default to English)
-  _language: AvailableLanguage = 'en';
+  // Current selected language (default Simplified Chinese / zh-CN)
+  _language: AvailableLanguage = 'zh';
+
+  // One-time migration: installs that persisted the old English default
+  // switch to Chinese once; a later manual language choice is preserved.
+  _zhDefaultMigrated: boolean = false;
 
   // List of supported languages (derived from locales registry)
   get supportedLanguages(): readonly AvailableLanguage[] {
@@ -111,7 +115,7 @@ export class UIStore {
 
   constructor() {
     makeAutoObservable(this);
-    makePersistable(this, {
+    const persistable = makePersistable(this, {
       name: 'UIStore',
       properties: [
         'pageStates',
@@ -120,11 +124,22 @@ export class UIStore {
         'displayMemUsage',
         'benchmarkShareDialog',
         '_language',
+        '_zhDefaultMigrated',
         'toolCompatWarnedModels',
         'hasCompletedOnboarding',
         'onboardingTopicsSnapshot',
       ],
       storage: AsyncStorage,
+    });
+    persistable.then(() => {
+      if (!this._zhDefaultMigrated) {
+        runInAction(() => {
+          this._zhDefaultMigrated = true;
+          if (this._language === 'en') {
+            this._language = 'zh';
+          }
+        });
+      }
     });
 
     // backwards compatibility. Removed this from the ui settings screen.
@@ -159,7 +174,7 @@ export class UIStore {
   get language() {
     // If the language is not in l10n, return 'en'
     // This can happen when the app removes a language from l10n
-    return this._language in l10n ? this._language : 'en';
+    return this._language in l10n ? this._language : 'zh';
   }
 
   get l10n() {

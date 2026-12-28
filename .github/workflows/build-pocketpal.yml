@@ -9,7 +9,7 @@ jobs:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v1.3.1
         with:
-          tool-cache: true
+          tool-cache: false
           android: false
           dotnet: true
           haskell: true
@@ -27,6 +27,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+  - uses: android-actions/setup-android@v3
+  - name: Verify Android SDK
+  run: echo "ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME"  
       - name: Verify LocalDeploy identity (fail fast)
         run: |
           grep -q '"name": "PocketPal"' app.json

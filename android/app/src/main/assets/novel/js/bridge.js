@@ -324,6 +324,9 @@
     cancel(id) {
       if (id && typeof Native.downloadCancel === 'function') Native.downloadCancel(id);
     },
+    unzip(path) {
+      try { if (typeof Native.unzipModel === 'function') Native.unzipModel(String(path || '')); } catch (e) {}
+    },
     listModels(dirPath) {
       try {
         if (typeof Native.listLocalModels !== 'function') return [];

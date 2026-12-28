@@ -268,7 +268,10 @@ export const NATIVE_SHIM_JS = `
     httpCancel: function (id) { post({type: 'httpCancel', id: id}); },
     // Local Dream engine: external app, probed over http by RN
     engineStart: function (modelDir, type, port, lowram) {
+      // External Local Dream app: launch it, then probe its service.
+      post({type: 'launchLocalDream'});
       probeEngine(port, true);
+      setTimeout(function () { probeEngine(port, false); }, 4000);
       return true;
     },
     engineStop: function () {},
@@ -340,6 +343,7 @@ export const NATIVE_SHIM_JS = `
       post({type: 'downloadFile', id: id, url: String(url || ''), destPath: String(destPath || '')});
     },
     downloadCancel: function (id) { post({type: 'downloadCancel', id: id}); },
+    unzipModel: function (path) { post({type: 'unzipModel', path: String(path || '')}); },
     listLocalModels: function (dirPath) {
       var dir = norm(dirPath || '/sdcard/NovelStudio/models');
       if (Object.prototype.hasOwnProperty.call(localModelsCache, dir)) {

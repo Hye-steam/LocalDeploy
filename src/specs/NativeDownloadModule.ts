@@ -39,6 +39,10 @@ export interface Spec extends TurboModule {
 
   // Debug operations
   logDownloadDatabase(): Promise<boolean>;
+
+  // Model package helpers (LocalDeploy novel module)
+  unzipFile(zipPath: string, destDir: string): Promise<boolean>;
+  launchApp(packageName: string): Promise<boolean>;
 }
 
 // Only load the module on Android

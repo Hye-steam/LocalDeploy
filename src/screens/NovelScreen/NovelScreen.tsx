@@ -198,12 +198,11 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
         try {
           const entries = await RNFS.readDir(physical);
           cache[dir.logical] = entries
-            .filter(entry => entry.isFile())
             .map(entry => ({
               name: entry.name,
               path: `${dir.logical}/${entry.name}`,
               size: entry.size,
-              isDir: false,
+              isDir: entry.isDirectory(),
               mtime: entry.mtime ? entry.mtime.getTime() : 0,
               isPart: entry.name.endsWith('.part'),
             }))
@@ -289,8 +288,26 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
           } catch {
             // Keep last progress numbers.
           }
+          // MNN model packages arrive as .zip: auto-unzip next to the zip
+          // so the model is recognised/ready without manual extraction.
+          let unzipped = false;
+          if (/\.zip$/i.test(event.filePath) && NativeDownloadModule?.unzipFile) {
+            try {
+              ToastAndroid.show('模型下载完成，正在自动解压…', ToastAndroid.SHORT);
+              const destDir = event.filePath.replace(/\.zip$/i, '');
+              unzipped = await NativeDownloadModule.unzipFile(
+                event.filePath,
+                destDir,
+              );
+              if (unzipped) {
+                await RNFS.unlink(event.filePath).catch(() => {});
+              }
+            } catch {
+              unzipped = false;
+            }
+          }
           await refreshLocalModels().catch(() => {});
-          emitDownload(webId, {status: 'done', done, total, speedMB: 0});
+          emitDownload(webId, {status: 'done', done, total, speedMB: 0, unzipped});
         },
       );
       const failedSub = emitter.addListener(
@@ -687,6 +704,60 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
           case 'engineProbe':
             probeEngine(msg);
             break;
+          case 'unzipModel': {
+            const logical = String(msg.path ?? '');
+            (async () => {
+              let ok = false;
+              try {
+                const physical = novelPhysicalPath(logical);
+                const allowedRoot = `${RNFS.ExternalDirectoryPath}/NovelStudio/`;
+                if (
+                  physical.startsWith(allowedRoot) &&
+                  /\.zip$/i.test(physical) &&
+                  NativeDownloadModule?.unzipFile
+                ) {
+                  ToastAndroid.show('正在自动解压模型…', ToastAndroid.SHORT);
+                  ok = await NativeDownloadModule.unzipFile(
+                    physical,
+                    physical.replace(/\.zip$/i, ''),
+                  );
+                  if (ok) {
+                    await RNFS.unlink(physical).catch(() => {});
+                  }
+                }
+              } catch {
+                ok = false;
+              }
+              await refreshLocalModels().catch(() => {});
+              inject(
+                `window.__nsUnzipDone && window.__nsUnzipDone(${JSON.stringify(logical)},${ok})`,
+              );
+            })().catch(() => {});
+            break;
+          }
+          case 'launchLocalDream': {
+            (async () => {
+              let ok = false;
+              try {
+                ok =
+                  (await NativeDownloadModule?.launchApp?.(
+                    'io.github.xororz.localdream',
+                  )) ?? false;
+              } catch {
+                ok = false;
+              }
+              if (!ok) {
+                ToastAndroid.show(
+                  '未检测到 Local Dream App，请先安装 Local Dream（生图引擎为外部 App 模式）',
+                  ToastAndroid.LONG,
+                );
+              }
+              inject(
+                `window.__nsLaunchLocalDreamDone && window.__nsLaunchLocalDreamDone(${ok})`,
+              );
+            })().catch(() => {});
+            break;
+          }
           case 'toast': {
             const text = String(msg.msg ?? '');
             if (text) {

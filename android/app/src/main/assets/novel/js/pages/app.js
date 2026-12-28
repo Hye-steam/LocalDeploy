@@ -3058,6 +3058,119 @@
     return local;
   }
 
+
+  // ---- 全部自动识别：下载后自动扫描/挂载/选中/启动，不用手动选 ----
+  // Local Dream (MNN CPU/GPU) 真能跑的是 SD1.5 MNN 包（xororz/sd-mnn，
+  // 官方预转换，zip 内为 MNN 文件夹）；safetensors 是 Kengine/云端格式，
+  // 天玑等非骁龙本机跑不了，必须明确提示而不是假装就绪。
+  const MNN_SD15_MODELS = [
+    { file: 'AnythingV5.zip', name: 'Anything V5.0', size: '约 1.19 GB', desc: '二次元主力 · SD1.5 MNN · 天玑/骁龙 CPU·GPU 都能跑 · Clip Skip 2', clipSkip: 2 },
+    { file: 'AbsoluteReality.zip', name: 'Absolute Reality', size: '约 1.19 GB', desc: '写实人像 · SD1.5 MNN · CPU·GPU 都能跑 · Clip Skip 2', clipSkip: 2 },
+    { file: 'ChilloutMix.zip', name: 'ChilloutMix', size: '约 1.20 GB', desc: '写实/人像混合 · SD1.5 MNN · CPU·GPU 都能跑 · Clip Skip 1', clipSkip: 1 },
+  ];
+  function mnnModelUrl(file) {
+    return 'https://hf-mirror.com/xororz/sd-mnn/resolve/main/' + file;
+  }
+  const _unzipAsked = new Set();
+  function scanAutoModels() {
+    const out = { text: [], runnable: [], mismatch: [], zips: [] };
+    try {
+      const list = (NS.downloader && NS.downloader.listModels)
+        ? (NS.downloader.listModels('/sdcard/NovelStudio/models') || []) : [];
+      list.forEach((f) => {
+        if (f && !f.isDir && !f.isPart && /\.gguf$/i.test(f.name) && !/mmproj/i.test(f.name)) {
+          out.text.push({ name: f.name, path: f.path || ('/sdcard/NovelStudio/models/' + f.name), size: f.size || 0, mtime: f.mtime || 0 });
+        }
+      });
+    } catch (e) {}
+    try {
+      const list = (NS.downloader && NS.downloader.listModels)
+        ? (NS.downloader.listModels(AUTO_IMAGE_MODEL_DIR) || []) : [];
+      list.forEach((f) => {
+        if (!f || f.isPart) return;
+        const path = f.path || (AUTO_IMAGE_MODEL_DIR + '/' + f.name);
+        if (f.isDir) {
+          out.runnable.push({ name: f.name, path, size: f.size || 0, format: 'MNN 文件夹' });
+        } else if (/\.zip$/i.test(f.name)) {
+          out.zips.push({ name: f.name, path, size: f.size || 0, format: 'MNN 压缩包' });
+        } else if (/\.(safetensors|ckpt|pt)$/i.test(f.name)) {
+          if (/(vae|text[_-]?encoder|qwen[_-]?3[_-]?0?6b|mmproj|tokenizer)/i.test(f.name)) return;
+          out.mismatch.push({ name: f.name, path, size: f.size || 0, format: 'safetensors' });
+        }
+      });
+    } catch (e) {}
+    out.text.sort((a, b) => (b.mtime - a.mtime) || (b.size - a.size));
+    return out;
+  }
+  function autoDetectAll(st, announce) {
+    st = st || settings();
+    const scan = scanAutoModels();
+    let changed = false;
+    // 文本：自动选中已下载 GGUF（未选或所选已不存在时）
+    st.llama = st.llama || {};
+    if (scan.text.length) {
+      const curOk = scan.text.some((x) => x.path === st.llama.modelPath);
+      if (!curOk) {
+        st.llama.modelPath = scan.text[0].path;
+        st.llama.modelName = scan.text[0].name;
+        changed = true;
+        if (announce) NS.toast('已自动识别文本模型：' + scan.text[0].name);
+      }
+    }
+    // 生图 zip：自动解压（解压完成回调里再自动选中）
+    scan.zips.forEach((z) => {
+      if (!_unzipAsked.has(z.path)) {
+        _unzipAsked.add(z.path);
+        if (NS.downloader && NS.downloader.unzip) NS.downloader.unzip(z.path);
+      }
+    });
+    // 生图：自动挂载+选中真能跑的 MNN 模型
+    st.engine = st.engine || {};
+    if (scan.runnable.length) {
+      const chip = chipInfo();
+      if (!chip.isSnapdragon && st.engine.backend === 'kengine') { st.engine.backend = 'local_dream'; changed = true; }
+      if (!st.engine.backend) { st.engine.backend = 'local_dream'; changed = true; }
+      const curOk = scan.runnable.some((x) => x.path === st.engine.model);
+      if (!curOk) {
+        st.engine.model = scan.runnable[0].path;
+        st.engine.type = 'sd15cpu';
+        changed = true;
+        if (announce) NS.toast('已自动识别生图模型：' + scan.runnable[0].name);
+      }
+    }
+    try { autoMountDownloadedImageModels(st); } catch (e) {}
+    if (changed) { try { NS.store.saveSettings(st); } catch (e) {} }
+    return scan;
+  }
+  window.__nsUnzipDone = function (path, ok) {
+    _unzipAsked.delete(path);
+    if (ok) {
+      NS.toast('模型已自动解压并识别');
+      autoDetectAll(settings(), true);
+    } else {
+      NS.toast('模型解压失败，请重新下载 MNN 模型包');
+    }
+    if (S.view === 'engine') renderEngine();
+  };
+  function renderMnnDownloadCard(scan) {
+    const hasRunnable = scan && scan.runnable.length;
+    return '<div class="card" style="border-color:var(--acc)">' +
+      '<div style="font-weight:700">⚡ 本机能真跑的生图模型（SD1.5 MNN）</div>' +
+      '<div class="muted" style="font-size:11.5px;margin:6px 0 10px">' +
+        (hasRunnable ? '已自动识别就绪模型，可直接启动 Local Dream。想换画风可再下一套，下载完自动解压、自动选中。'
+          : '天玑/非骁龙本机生图用 SD1.5 MNN（CPU/GPU）。点一下镜像直下，下载完自动解压、自动识别、自动选中，不用选文件夹。') +
+      '</div>' +
+      MNN_SD15_MODELS.map((m) => {
+        const done = scan && scan.runnable.some((x) => x.name.toLowerCase() === m.file.replace(/\.zip$/i, '').toLowerCase());
+        return '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)">' +
+          '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:600">' + esc(m.name) + ' <span class="muted" style="font-size:11px">' + esc(m.size) + '</span></div>' +
+          '<div class="muted" style="font-size:11px">' + esc(m.desc) + '</div></div>' +
+          (done ? '<span class="pill">已就绪</span>'
+            : '<button class="btn primary sm" data-act="mnnDownload" data-file="' + esc(m.file) + '" style="flex-shrink:0">一键下载</button>') +
+        '</div>';
+      }).join('') + '</div>';
+  }
+
   function buildGroupedModelOptions(selectedVal, kcfg, showAll) {
     if (!showAll) {
       const local = scanDownloadedImageModels(kcfg);
@@ -3291,11 +3404,15 @@
     if (!chip.isSnapdragon) {
       // 非骁龙：去掉 Kengine，改推本机真能跑的 Local Dream MNN/CPU 或云端
       if (info.tier === 'flagship' || info.tier === 'high') {
-        rec.engine = 'Local Dream · SDXL MNN';
-        rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了；推荐 Local Dream（SDXL MNN / Anima）本地出图，或云端 API 跑 Anima / MOSS-Image 满血。';
+        rec.engine = 'Local Dream · SD1.5 MNN';
+        rec.model = 'Anything V5.0 / Absolute Reality（SD1.5 MNN）';
+        rec.size = '512×512';
+        rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了，Anima/MOSS 的 safetensors 本机也跑不了；推荐 SD1.5 MNN 本地出图（下方一键下载），或云端 API 跑 Anima / MOSS-Image 满血。';
       } else if (info.tier === 'mid') {
-        rec.engine = 'Local Dream · SDXL MNN';
-        rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了；中配跑 SDXL MNN 或 Anima Turbo 速度画质均衡。';
+        rec.engine = 'Local Dream · SD1.5 MNN';
+        rec.model = 'Anything V5.0（SD1.5 MNN）';
+        rec.size = '512×512';
+        rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了；中配跑 SD1.5 MNN 速度画质均衡（下方一键下载）。';
       }
     }
     return rec;
@@ -3311,7 +3428,11 @@
       '<div class="sub" style="margin-top:6px">检测档位：' + esc(rec.label) + '（' + esc(rec.tier) + '）' + esc(ramTxt) + (rec.chip ? ' · 芯片 ' + esc(rec.chip.label) : '') + '</div>' +
       '<div style="margin-top:6px;font-size:13px">引擎：<strong>' + esc(rec.engine) + '</strong><br>底模：<strong>' + esc(rec.model) + '</strong> · 建议分辨率 ' + esc(rec.size) + '</div>' +
       '<div class="muted" style="font-size:11.5px;margin-top:6px">' + esc(rec.why) + '</div>' +
-      '<div class="actions row" style="margin-top:10px"><button class="btn primary sm" data-act="hubJumpImage">🎨 去下载推荐底模</button></div>' +
+      '<div class="actions row" style="margin-top:10px">' +
+        (rec.chip && !rec.chip.isSnapdragon
+          ? '<button class="btn primary sm" data-act="mnnDownload" data-file="AnythingV5.zip">⚡ 一键下载 Anything V5（MNN）</button>'
+          : '<button class="btn primary sm" data-act="hubJumpImage">🎨 去下载推荐底模</button>') +
+      '</div>' +
     '</div>';
   }
 
@@ -3490,8 +3611,14 @@
         barEl.style.width = pct + '%';
       } else {
         if (S.hubDl.status !== 'downloading') NS.setKeepScreenOn(false);
-        if (S.hubDl.status === 'done') NS.toast('下载完成：' + safeName);
-        if (S.view === 'engine' && S.modelTab === 'hub') renderEngine();
+        if (S.hubDl.status === 'done') {
+          NS.toast('下载完成：' + safeName);
+          const scan = autoDetectAll(settings(), true);
+          if (/\.gguf$/i.test(safeName)) NS.toast('文本模型已自动选中：' + safeName);
+          else if (/\.zip$/i.test(safeName) && scan.runnable.length) NS.toast('生图模型已自动识别并选中，可启动 Local Dream');
+          else if (/\.(safetensors|ckpt|pt)$/i.test(safeName) && !chipInfo().isSnapdragon) NS.toast('注意：safetensors 本机跑不了（需骁龙 Kengine 或云端），天玑请下 SD1.5 MNN');
+        }
+        if (S.view === 'engine') renderEngine();
       }
     });
     S.hubDl.id = id;
@@ -4177,6 +4304,7 @@
   function renderEngine() {
     setTopTitle('模型与引擎', false);
     const st = settings();
+    const autoScan = autoDetectAll(st, false);
     const tab = S.modelTab || 'text';
 
     let html = '<div class="seg" style="margin:4px 0 12px">' +
@@ -4264,12 +4392,11 @@
           (() => {
             let installed = [];
             try {
-              installed = (NS.fs.list('/sdcard/NovelStudio/models') || [])
-                .filter((e) => !e.isDir && /\.gguf$/i.test(e.name) && !/mmproj/i.test(e.name));
+              installed = scanAutoModels().text;
             } catch (_) {}
             if (!installed.length) return '';
             return '<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px">' +
-              '<div class="muted" style="font-size:11px;margin-bottom:6px">已安装的模型，点选后加载</div>' +
+              '<div class="muted" style="font-size:11px;margin-bottom:6px">已自动识别的模型（最新下载的已自动选中）</div>' +
               installed.map((f) => {
                 const path = '/sdcard/NovelStudio/models/' + f.name;
                 const sz = f.size > 0 ? (f.size >= 1073741824 ? (f.size / 1073741824).toFixed(2) + ' GB' : (f.size / 1048576).toFixed(0) + ' MB') : '';
@@ -4520,17 +4647,31 @@
     }
 
     const status = NS.engine.status();
-    const downloadedModels = autoMountDownloadedImageModels(st);
-    if (downloadedModels.length) {
-      html += '<div class="h2">本机已下载生图模型（自动识别）</div><div class="card">' +
-        '<div class="muted" style="margin-bottom:8px">已就绪 ' + downloadedModels.length + ' 套 · 目录 ' + esc(AUTO_IMAGE_MODEL_DIR) + '，无需手动选择文件夹。</div>' +
-        downloadedModels.map((m) =>
+    const scan = autoScan || scanAutoModels();
+    if (scan.runnable.length || scan.zips.length) {
+      html += '<div class="h2">本机生图模型（自动识别）</div><div class="card">' +
+        '<div class="muted" style="margin-bottom:8px">已就绪 ' + scan.runnable.length + ' 套' + (scan.zips.length ? ' · ' + scan.zips.length + ' 个压缩包自动解压中' : '') + '，已自动选中，无需手动选择文件夹。</div>' +
+        scan.runnable.map((m) =>
           '<div class="row" style="justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--line)">' +
-            '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:600;word-break:break-all">' + esc(m.label) + '</div>' +
-            '<div class="muted" style="font-size:11px">' + esc(m.sub || '') + '</div></div>' +
+            '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:600;word-break:break-all">' + esc(m.name) + '</div>' +
+            '<div class="muted" style="font-size:11px">' + esc(m.format) + (st.engine.model === m.path ? ' · 当前自动选中' : '') + '</div></div>' +
             '<span class="pill">已就绪</span></div>'
+        ).join('') +
+        scan.zips.map((m) =>
+          '<div class="row" style="justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--line)">' +
+            '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:600;word-break:break-all">' + esc(m.name) + '</div>' +
+            '<div class="muted" style="font-size:11px">自动解压中，解压完自动选中</div></div>' +
+            '<span class="pill">解压中</span></div>'
         ).join('') + '</div>';
     }
+    if (scan.mismatch.length) {
+      html += '<div class="card" style="border-color:var(--warn)">' +
+        '<div style="font-weight:700">⚠️ ' + scan.mismatch.length + ' 个已下载模型格式不匹配</div>' +
+        '<div class="muted" style="font-size:11.5px;margin-top:6px;line-height:1.6">' +
+        scan.mismatch.map((m) => esc(m.name)).join('、') +
+        '<br>这些是 safetensors 格式，Local Dream 跑不了（需要骁龙 Kengine 或云端 API）。本机请用下方 SD1.5 MNN，一键下载后自动识别启动。</div></div>';
+    }
+    html += renderMnnDownloadCard(scan);
     const models = NS.fs.list(NS.paths.modelsDir).filter((f) => f.isDir);
     const cur = st.engine.model || '';
     const typeOpts = ['sdxl', 'sd15npu', 'sd15cpu', 'sdxlmnn'].map((t) =>
@@ -4541,8 +4682,8 @@
       '<div style="flex:1"><div style="font-weight:600">' + (status.running ? 'Local Dream 运行中' : 'Local Dream 未启动') + '</div>' +
       '<div class="sub">' + (status.running ? '端口 ' + status.port + ' · ' + esc(status.type) + ' · 闲置 10 分钟自动卸载' : '首次加载约 10~40 秒 · 适合 SD 1.5 / SDXL 快速出图') + '</div></div></div>';
 
-    html += '<div class="h2">本地模型文件夹</div><div class="muted" style="margin:-4px 0 10px">把 Local Dream 格式的模型文件夹放到：<br><span style="color:var(--fg2)">' + esc(NS.paths.modelsDir) + '</span></div>';
-    if (!models.length) html += '<div class="card muted">还没找到模型文件夹。从 Local Dream 的模型目录复制一份过来，然后点下面的刷新。</div>';
+    html += '<div class="h2">本地模型文件夹（自动识别）</div><div class="muted" style="margin:-4px 0 10px">下载的 MNN 模型会自动解压、自动识别、自动选中，不用手动放文件夹。</div>';
+    if (!models.length && !scan.runnable.length) html += '<div class="card muted">还没找到可跑的 MNN 模型，点上方「一键下载」即可，下载完自动就绪。</div>';
     for (const m of models) {
       const p = NS.fs.join(NS.paths.modelsDir, m.name);
       html += '<div class="model-item' + (p === cur ? ' active' : '') + '" data-act="pickModel" data-path="' + esc(p) + '">' +
@@ -4856,8 +4997,13 @@
         setTimeout(() => { closeOverlay(); renderStatusPill(); }, 600);
         return;
       }
-      if (!st.engine.model) { closeOverlay(); setView('engine'); NS.toast('请先选择模型文件夹'); return; }
-      NS.toast('正在加载 NPU 引擎…');
+      const scan = autoDetectAll(st, true);
+      if (!st.engine.model) {
+        closeOverlay(); S.modelTab = 'image'; setView('engine');
+        NS.toast(scan.mismatch.length ? '已下载的是 safetensors 本机跑不了，请一键下载 SD1.5 MNN' : '还没可跑的生图模型，请一键下载 SD1.5 MNN');
+        return;
+      }
+      NS.toast('正在启动 Local Dream…');
       const ok = NS.engine.start(st.engine.model, st.engine.type || 'sdxl', st.engine.port || 0, !!st.engine.lowram);
       if (!ok) NS.toast('启动失败，请到引擎页看日志');
       setTimeout(() => { closeOverlay(); renderStatusPill(); }, 800);
@@ -6032,6 +6178,20 @@
       setTimeout(() => { ACTIONS.llamaStart(); renderChat(); }, 50);
     },
     ldRecDownload: (el) => startHubDownloadUrl(el.getAttribute('data-url'), el.getAttribute('data-file')),
+    mnnDownload: (el) => {
+      const file = el.getAttribute('data-file') || 'AnythingV5.zip';
+      const scan = scanAutoModels();
+      if (scan.runnable.some((x) => x.name.toLowerCase() === file.replace(/\.zip$/i, '').toLowerCase())) {
+        autoDetectAll(settings(), true);
+        NS.toast('该模型已就绪，已自动选中，正在启动 Local Dream…');
+        const st = settings();
+        NS.engine.start(st.engine.model, st.engine.type || 'sd15cpu', st.engine.port || 0, !!st.engine.lowram);
+        setTimeout(() => render(), 800);
+        return;
+      }
+      NS.toast('开始镜像下载 ' + file + '，下载完自动解压识别');
+      startHubDownloadUrl(mnnModelUrl(file), file, AUTO_IMAGE_MODEL_DIR);
+    },
     ldAdvanced: () => { S.ldAdv = !S.ldAdv; renderSettingsView(); },
     ldToggle: (el) => {
       const k = el.getAttribute('data-key'); const pp = pocketPrefs();
@@ -6473,13 +6633,18 @@
     },
     engineStart: () => {
       const st = settings();
+      const scan = autoDetectAll(st, true);
       const model = st.engine.model;
-      const type = $('engType').value;
-      const lowram = $('engLowram').checked;
+      const type = ($('engType') && $('engType').value) || st.engine.type || 'sd15cpu';
+      const lowram = !!($('engLowram') && $('engLowram').checked);
       st.engine.type = type; st.engine.lowram = lowram;
       NS.store.saveSettings(st);
-      if (!model) { NS.toast('先选模型'); return; }
-      NS.toast('正在加载引擎…');
+      if (!model) {
+        NS.toast(scan.mismatch.length ? '已下载的是 safetensors 本机跑不了，请一键下载 SD1.5 MNN' : '还没可跑的生图模型，请一键下载 SD1.5 MNN');
+        render();
+        return;
+      }
+      NS.toast('正在启动 Local Dream…');
       const ok = NS.engine.start(model, type, st.engine.port || 0, lowram);
       if (!ok) NS.toast('启动失败，看日志');
       setTimeout(() => render(), 800);

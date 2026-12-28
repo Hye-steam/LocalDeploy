@@ -1,6 +1,11 @@
 package com.pocketpal.download
 
+import android.content.Intent
 import android.util.Log
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.zip.ZipInputStream
 import com.facebook.react.bridge.*
 import com.facebook.react.module.annotations.ReactModule
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -211,6 +216,62 @@ class DownloadModule(reactContext: ReactApplicationContext) :
                 Log.e(TAG, "Failed to cancel download: $downloadId", e)
                 promise.reject("CANCEL_ERROR", e.message)
             }
+        }
+    }
+
+
+    override fun unzipFile(zipPath: String, destDir: String, promise: Promise) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val zip = File(zipPath)
+                if (!zip.exists()) throw IllegalArgumentException("zip not found: $zipPath")
+                val dest = File(destDir)
+                dest.mkdirs()
+                // First pass: collect entry names to strip a single shared top folder.
+                val names = mutableListOf<String>()
+                ZipInputStream(FileInputStream(zip)).use { zis ->
+                    var e = zis.nextEntry
+                    while (e != null) { names.add(e.name); e = zis.nextEntry }
+                }
+                val tops = names.map { it.substringBefore('/') }.toSet()
+                val strip = if (tops.size == 1 && names.any { it.contains('/') }) tops.first() + "/" else ""
+                val destCanon = dest.canonicalPath
+                ZipInputStream(FileInputStream(zip)).use { zis ->
+                    var e = zis.nextEntry
+                    while (e != null) {
+                        var rel = e.name
+                        if (strip.isNotEmpty() && rel.startsWith(strip)) rel = rel.substring(strip.length)
+                        if (rel.isNotEmpty()) {
+                            val out = File(dest, rel)
+                            if (!out.canonicalPath.startsWith(destCanon)) throw SecurityException("zip entry escapes dest: ${e.name}")
+                            if (e.isDirectory) out.mkdirs() else {
+                                out.parentFile?.mkdirs()
+                                FileOutputStream(out).use { fos -> zis.copyTo(fos, 64 * 1024) }
+                            }
+                        }
+                        zis.closeEntry()
+                        e = zis.nextEntry
+                    }
+                }
+                promise.resolve(true)
+            } catch (e: Exception) {
+                Log.e(TAG, "unzip failed", e)
+                promise.reject("UNZIP_ERROR", e.message)
+            }
+        }
+    }
+
+    override fun launchApp(packageName: String, promise: Promise) {
+        try {
+            val pm = reactApplicationContext.packageManager
+            val intent = pm.getLaunchIntentForPackage(packageName)
+            if (intent == null) { promise.resolve(false); return }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            reactApplicationContext.startActivity(intent)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            Log.e(TAG, "launchApp failed", e)
+            promise.resolve(false)
         }
     }
 

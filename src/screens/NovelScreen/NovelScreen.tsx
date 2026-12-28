@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useRef} from 'react';
 import {
   BackHandler,
+  NativeModules,
   Linking,
   NativeEventEmitter,
   StyleSheet,
@@ -429,14 +430,26 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
           if (!physical.startsWith(allowedRoot)) {
             throw new Error('路径不合法');
           }
+          // Never delete a model root directory itself, only entries in it.
+          const modelRoots = NOVEL_MODEL_DIRS.map(
+            dir => `${RNFS.ExternalDirectoryPath}/${dir.rel}`,
+          );
+          if (modelRoots.includes(physical)) {
+            throw new Error('路径不合法');
+          }
+          // RNFS.unlink deletes directories recursively (MNN model folders).
           await RNFS.unlink(physical).catch(() => {});
           await RNFS.unlink(`${physical}.part`).catch(() => {});
         } catch {
           ToastAndroid.show('删除本地文件失败', ToastAndroid.SHORT);
         }
         await refreshLocalModels().catch(() => {});
+        // Let the web side re-scan / re-select after the physical delete.
+        inject(
+          `window.__nsLocalFileDeleted && window.__nsLocalFileDeleted(${JSON.stringify(logicalPath)})`,
+        );
       },
-      [refreshLocalModels],
+      [inject, refreshLocalModels],
     );
 
     // Hardware back: let the web app consume it first (close overlay,
@@ -660,6 +673,14 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
       [inject],
     );
 
+    useEffect(() => {
+      const emitter = new NativeEventEmitter(NativeModules.SdMnn);
+      const sub = emitter.addListener('SdMnnProgress', (e: any) => {
+        inject(`window.__nsSdProgress && window.__nsSdProgress(${Number(e?.step) || 0},${Number(e?.total) || 0})`);
+      });
+      return () => sub.remove();
+    }, [inject]);
+
     const onMessage = useCallback(
       (event: WebViewMessageEvent) => {
         let msg: BridgeMessage;
@@ -755,6 +776,25 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
               inject(
                 `window.__nsLaunchLocalDreamDone && window.__nsLaunchLocalDreamDone(${ok})`,
               );
+            })().catch(() => {});
+            break;
+          }
+          case 'sdGenerate': {
+            (async () => {
+              const id = String(msg.id ?? '');
+              try {
+                const req = JSON.parse(String(msg.reqJson ?? '{}'));
+                const physical = novelPhysicalPath(String(req.modelDir ?? ''));
+                const b64 = await NativeModules.SdMnn.generate(
+                  physical, String(req.prompt ?? ''), String(req.negativePrompt ?? ''),
+                  Number(req.width) || 512, Number(req.height) || 512,
+                  Number(req.steps) || 20, Number(req.cfg) || 7,
+                  Number.isInteger(req.seed) ? req.seed : -1,
+                );
+                inject(`window.__nsSdResult && window.__nsSdResult(${JSON.stringify(id)},${JSON.stringify(b64)},'')`);
+              } catch (e: any) {
+                inject(`window.__nsSdResult && window.__nsSdResult(${JSON.stringify(id)},'',${JSON.stringify(String(e?.message || e))})`);
+              }
             })().catch(() => {});
             break;
           }

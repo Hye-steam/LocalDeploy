@@ -85,7 +85,7 @@ export const ChatEmptyPlaceholder = observer(
       <View
         style={[styles.container, {marginBottom: bottomComponentHeight + 100}]}>
         <Image
-          source={require('../../assets/vanta-avatar.jpg')}
+          source={require('../../assets/app-icon.png')}
           style={styles.logo}
           resizeMode="cover"
         />

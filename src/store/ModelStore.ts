@@ -430,6 +430,9 @@ class ModelStore {
             model.progress = 100;
             model.isDownloaded = true;
           });
+          if (model.isDeviceRecommended) {
+            this.defaultSelectRecommended(model.id);
+          }
 
           // Fetch and persist GGUF metadata after download completes
           // Skip for projection models (CLIP) - they have different metadata structure
@@ -1204,6 +1207,16 @@ class ModelStore {
     // flagship devices, so it joins the preset list only on those tiers.
     // Marked isRulePreset like the rule candidates so reconcile prunes it
     // if the device re-tiers down before download.
+    // Mark the top tier candidate as the device recommendation (first
+    // chat LLM; skip projection/draft extras).
+    const topPick = presets.find(
+      m =>
+        m.modelType !== ModelType.PROJECTION &&
+        m.modelType !== ModelType.DRAFT,
+    );
+    if (topPick) {
+      topPick.isDeviceRecommended = true;
+    }
     if (includeVlPreset && (tier === 'high' || tier === 'flagship')) {
       for (const model of [
         QWEN3_VL_8B_ABLITERATED_MODEL,
@@ -1281,6 +1294,20 @@ class ModelStore {
   //    (a newer rulesVersion dropped them, or the device re-tiered). Downloaded
   //    models of any origin and user-added HF/LOCAL models are never pruned.
   //  - append the fresh presets not already represented by a kept model.
+  // Default-select the device-recommended chat model once downloaded,
+  // only when the user has no active/last-used model yet.
+  private defaultSelectRecommended = (recommendedId?: string) => {
+    if (!recommendedId || this.activeModelId || this.lastUsedModelId) {
+      return;
+    }
+    const rec = this.models.find(m => m.id === recommendedId);
+    if (rec?.isDownloaded) {
+      runInAction(() => {
+        this.activeModelId = rec.id;
+      });
+    }
+  };
+
   reconcilePresets = (presets: Model[]) => {
     if (presets.length === 0) {
       return;
@@ -1291,12 +1318,32 @@ class ModelStore {
     );
     const existing = new Set(kept.map(m => m.id));
     const toAdd = presets.filter(p => !existing.has(p.id));
-    if (kept.length === this.models.length && toAdd.length === 0) {
+    // Refresh recommendation flags on kept models (downloaded top pick
+    // keeps its badge; stale picks lose it) and default-select the
+    // recommended model when it is downloaded and nothing is active.
+    const recommendedId = presets.find(p => p.isDeviceRecommended)?.id;
+    let flagsChanged = false;
+    for (const m of kept) {
+      const want = m.id === recommendedId;
+      if (!!m.isDeviceRecommended !== want) {
+        flagsChanged = true;
+      }
+    }
+    if (
+      kept.length === this.models.length &&
+      toAdd.length === 0 &&
+      !flagsChanged
+    ) {
+      this.defaultSelectRecommended(recommendedId);
       return;
     }
     runInAction(() => {
+      for (const m of kept) {
+        m.isDeviceRecommended = m.id === recommendedId;
+      }
       this.models = [...kept, ...toAdd];
     });
+    this.defaultSelectRecommended(recommendedId);
   };
 
   mergeModelLists = (presets: Model[] = []) => {

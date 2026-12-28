@@ -281,7 +281,13 @@ export const ModelsScreen: React.FC = observer(() => {
       result = result.filter(model => model.isDownloaded);
     }
     if (!filters.includes('grouped')) {
-      result = result.sort((a, b) => {
+      result = [...result].sort((a, b) => {
+        if (a.isDeviceRecommended && !b.isDeviceRecommended) {
+          return -1;
+        }
+        if (!a.isDeviceRecommended && b.isDeviceRecommended) {
+          return 1;
+        }
         if (a.isDownloaded && !b.isDownloaded) {
           return -1;
         }

@@ -192,7 +192,7 @@ const PalThumbnail: React.FC<{
         />
       ) : isVantaPal ? (
         <Image
-          source={require('../../../../assets/vanta-avatar.jpg')}
+          source={require('../../../../assets/app-icon.png')}
           style={styles.thumbnailImage}
           resizeMode="cover"
         />

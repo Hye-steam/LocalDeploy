@@ -33,7 +33,7 @@ export const GreetingBubble: React.FC<GreetingBubbleProps> = ({text}) => {
   return (
     <View style={styles.container} testID="greeting-bubble">
       <Image
-        source={require('../../assets/vanta-avatar.jpg')}
+        source={require('../../assets/app-icon.png')}
         style={styles.avatar}
         resizeMode="cover"
         accessibilityRole="image"

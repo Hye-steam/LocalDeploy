@@ -72,7 +72,7 @@ export const AboutScreen: React.FC = () => {
           <View style={styles.header}>
             <View style={styles.headerContent}>
               <Image
-                source={require('../../assets/vanta-avatar.jpg')}
+                source={require('../../assets/app-icon.png')}
                 style={styles.avatar}
                 resizeMode="cover"
                 accessibilityRole="image"

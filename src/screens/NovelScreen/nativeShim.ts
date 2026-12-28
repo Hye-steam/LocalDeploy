@@ -365,9 +365,16 @@ export const NATIVE_SHIM_JS = `
       if (isModelPath) {
         Object.keys(localModelsCache).forEach(function (dir) {
           localModelsCache[dir] = (localModelsCache[dir] || []).filter(function (f) {
-            return f.path !== p && f.path !== p + '.part';
+            return (
+              f.path !== p &&
+              f.path !== p + '.part' &&
+              f.path.indexOf(p + '/') !== 0
+            );
           });
         });
+        // Also drop any virtual-fs copy (e.g. /novel/models/<dir> listed
+        // from localStorage) so the uninstalled model stops showing up.
+        try { window.Native.fsDelete(p); } catch (e) {}
         post({type: 'deleteLocalFile', path: p});
         return true;
       }
@@ -387,6 +394,7 @@ export const NATIVE_SHIM_JS = `
     },
     setStatusBar: function () {},
     setKeepScreenOn: function () {},
+    sdGenerate: function (id, reqJson) { post({type: 'sdGenerate', id: id, reqJson: String(reqJson || '{}')}); },
     toast: function (msg) { post({type: 'toast', msg: String(msg == null ? '' : msg)}); },
     openUrl: function (url) { post({type: 'openUrl', url: String(url || '')}); },
   };

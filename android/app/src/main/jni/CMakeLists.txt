@@ -28,3 +28,13 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/hardware_info.cpp)
 
 find_library(log-lib log)
 target_link_libraries(${CMAKE_PROJECT_NAME} ${log-lib})
+
+# Built-in SD1.5 MNN image engine (v0.5.0). MNN prebuilt (arm64) is
+# fetched by the fetchMnn Gradle task into build/mnn.
+if(DEFINED MNN_DIR AND EXISTS "${MNN_DIR}/include/MNN/Interpreter.hpp")
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/sd_mnn.cpp)
+  target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE "${MNN_DIR}/include")
+  add_library(MNN SHARED IMPORTED)
+  set_target_properties(MNN PROPERTIES IMPORTED_LOCATION "${MNN_DIR}/arm64-v8a/libMNN.so")
+  target_link_libraries(${CMAKE_PROJECT_NAME} MNN)
+endif()

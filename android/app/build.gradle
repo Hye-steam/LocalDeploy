@@ -88,8 +88,8 @@ android {
         applicationId "app.localdeploy"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName "0.4.0"
+        versionCode 5
+        versionName "0.5.0"
         ndk {
             abiFilters "arm64-v8a"
         }
@@ -101,6 +101,7 @@ android {
             // shim) into libappmodules.so. The replacement file must
             // include ReactNative-application.cmake — see jni/CMakeLists.txt.
             path file("src/main/jni/CMakeLists.txt")
+            arguments "-DMNN_DIR=${layout.buildDirectory.dir('mnn').get().asFile.absolutePath}"
         }
     }
     signingConfigs {
@@ -270,3 +271,38 @@ project.ext.vectoricons = [
 
 apply from: file("../../node_modules/react-native-vector-icons/fonts.gradle")
 
+
+// Built-in SD MNN engine: fetch Alibaba MNN prebuilt (Apache-2.0) at build time.
+def mnnVersion = "3.6.1"
+def mnnDir = layout.buildDirectory.dir("mnn").get().asFile
+tasks.register("fetchMnn") {
+    outputs.dir(mnnDir)
+    doLast {
+        if (new File(mnnDir, "include/MNN/Interpreter.hpp").exists()) return
+        def zip = new File(layout.buildDirectory.get().asFile, "mnn.zip")
+        zip.parentFile.mkdirs()
+        def url = "https://github.com/alibaba/MNN/releases/download/${mnnVersion}/mnn_${mnnVersion}_android_armv7_armv8_cpu_opencl_vulkan.zip"
+        new URL(url).withInputStream { i -> zip.withOutputStream { o -> o << i } }
+        copy { from zipTree(zip); into mnnDir }
+        // normalize: find arm64-v8a/libMNN.so and include/ wherever they landed
+        def so = fileTree(mnnDir).matching { include "**/arm64-v8a/libMNN.so" }.files.find { true }
+        if (so) {
+            def dest = new File(mnnDir, "arm64-v8a"); dest.mkdirs()
+            copy { from so.parentFile; into dest }
+            def jni = new File(projectDir, "src/main/jniLibs/arm64-v8a"); jni.mkdirs()
+            copy { from so.parentFile; into jni }
+        }
+        // prebuilt zip has no headers: fetch them from MNN repo (same release tag)
+        def inc = new File(mnnDir, "include/MNN"); inc.mkdirs()
+        ["Interpreter.hpp","Tensor.hpp","ErrorCode.hpp","MNNForwardType.h","HalideRuntime.h","MNNDefine.h","AutoTime.hpp","ImageProcess.hpp","Matrix.h","Rect.h"].each { name ->
+            def f = new File(inc, name)
+            if (!f.exists()) {
+                try {
+                    new URL("https://raw.githubusercontent.com/alibaba/MNN/${mnnVersion}/include/MNN/${name}")
+                        .withInputStream { i -> f.withOutputStream { o -> o << i } }
+                } catch (Exception e) { println "MNN header ${name}: ${e.message}" }
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn("fetchMnn") }

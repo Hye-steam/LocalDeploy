@@ -963,7 +963,8 @@
         "download": "下載",
         "remove": "移除",
         "load": "載入",
-        "offload": "卸載"
+        "offload": "卸載",
+        "uninstall": "卸載模型"
       },
       "labels": {
         "skills": "技能： ",

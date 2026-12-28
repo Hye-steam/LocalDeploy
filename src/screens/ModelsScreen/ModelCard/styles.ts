@@ -73,6 +73,17 @@ export const createStyles = (theme: Theme) =>
       minWidth: 0,
       gap: 10,
     },
+    recommendedBadge: {
+      backgroundColor: theme.colors.primary,
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+    recommendedBadgeText: {
+      color: theme.colors.onPrimary,
+      fontSize: 11,
+      fontWeight: '700',
+    },
     headerRight: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -185,6 +196,12 @@ export const createStyles = (theme: Theme) =>
       borderRadius: 16, // rounded-2xl
       borderWidth: 1,
       height: 40,
+    },
+    uninstallButton: {
+      borderRadius: 16, // rounded-2xl
+      borderWidth: 1,
+      height: 40,
+      justifyContent: 'center',
     },
     draftOnlyHint: {
       fontSize: 12,

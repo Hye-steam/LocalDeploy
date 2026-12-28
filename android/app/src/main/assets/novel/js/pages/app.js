@@ -3142,6 +3142,32 @@
     if (changed) { try { NS.store.saveSettings(st); } catch (e) {} }
     return scan;
   }
+  // ---- 模型卸载（删文件）：确认 -> deleteLocalFile -> 刷新识别 ----
+  function refreshAfterModelUninstall(deletedPath) {
+    const st = settings();
+    let changed = false;
+    if (st.engine && st.engine.model === deletedPath) { st.engine.model = ''; changed = true; }
+    if (st.llama && st.llama.modelPath === deletedPath) { st.llama.modelPath = ''; st.llama.modelName = ''; changed = true; }
+    if (st.kengine && st.kengine.modelType === deletedPath) { st.kengine.modelType = ''; changed = true; }
+    if (changed) { try { NS.store.saveSettings(st); } catch (e) {} }
+    try { autoDetectAll(settings(), false); } catch (e) {}
+    if (S.view === 'engine') renderEngine();
+  }
+  // RN 侧物理删除完成并刷新本地模型缓存后回调，再重新识别/选中。
+  window.__nsLocalFileDeleted = function (path) {
+    refreshAfterModelUninstall(String(path || ''));
+  };
+  function uninstallLocalModelAsk(path, name, size) {
+    if (!path) return;
+    openOverlay(
+      '<div class="grab"></div><h3>确认卸载模型？</h3>' +
+      '<div style="font-size:13px;font-weight:650;margin-bottom:4px;word-break:break-all">' + esc(name || NS.fs.baseName(path)) + '</div>' +
+      (size > 0 ? '<div class="muted" style="font-size:12px;margin-bottom:8px">预计释放空间：<b>' + esc(fmtBytes(size)) + '</b></div>' : '') +
+      '<div class="muted" style="font-size:11px;word-break:break-all;background:var(--bg2);padding:8px 10px;border-radius:10px;margin-bottom:12px">' + esc(path) + '<br>卸载会删除本地模型文件，删除后如需使用要重新下载。</div>' +
+      '<div class="actions"><button class="btn danger" data-act="uninstallLocalModelConfirm" data-path="' + esc(path) + '" data-name="' + esc(name || '') + '">确认卸载并删除</button></div>' +
+      '<div class="muted" style="text-align:center;margin-top:10px">点空白处取消</div>'
+    );
+  }
   window.__nsUnzipDone = function (path, ok) {
     _unzipAsked.delete(path);
     if (ok) {
@@ -3157,15 +3183,16 @@
     return '<div class="card" style="border-color:var(--acc)">' +
       '<div style="font-weight:700">⚡ 本机能真跑的生图模型（SD1.5 MNN）</div>' +
       '<div class="muted" style="font-size:11.5px;margin:6px 0 10px">' +
-        (hasRunnable ? '已自动识别就绪模型，可直接启动 Local Dream。想换画风可再下一套，下载完自动解压、自动选中。'
+        (hasRunnable ? '已自动识别就绪模型，可直接在 APP 内生图。想换画风可再下一套，下载完自动解压、自动选中。'
           : '天玑/非骁龙本机生图用 SD1.5 MNN（CPU/GPU）。点一下镜像直下，下载完自动解压、自动识别、自动选中，不用选文件夹。') +
       '</div>' +
       MNN_SD15_MODELS.map((m) => {
-        const done = scan && scan.runnable.some((x) => x.name.toLowerCase() === m.file.replace(/\.zip$/i, '').toLowerCase());
+        const doneEntry = scan ? scan.runnable.find((x) => x.name.toLowerCase() === m.file.replace(/\.zip$/i, '').toLowerCase()) : null;
+        const done = !!doneEntry;
         return '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)">' +
           '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:600">' + esc(m.name) + ' <span class="muted" style="font-size:11px">' + esc(m.size) + '</span></div>' +
           '<div class="muted" style="font-size:11px">' + esc(m.desc) + '</div></div>' +
-          (done ? '<span class="pill">已就绪</span>'
+          (done ? '<span class="pill">已就绪</span><button class="btn danger sm" data-act="uninstallLocalModel" data-path="' + esc(doneEntry.path) + '" data-name="' + esc(doneEntry.name) + '" data-size="' + (Number(doneEntry.size) || 0) + '" style="flex-shrink:0">卸载模型</button>'
             : '<button class="btn primary sm" data-act="mnnDownload" data-file="' + esc(m.file) + '" style="flex-shrink:0">一键下载</button>') +
         '</div>';
       }).join('') + '</div>';
@@ -4272,7 +4299,7 @@
             '<div class="hub-file-name">' + esc(lf.name) + (lf.isPart ? ' <span class="pill">未完成</span>' : '') + '</div>' +
             '<div class="hub-file-sub">' + esc(fmtBytes(lf.size)) + '</div>' +
           '</div>' +
-          '<button class="btn danger sm" data-act="hubDeleteLocal" data-path="' + esc(lf.path) + '">删除</button>' +
+          '<button class="btn danger sm" data-act="hubDeleteLocal" data-path="' + esc(lf.path) + '" data-name="' + esc(lf.name) + '" data-size="' + (Number(lf.size) || 0) + '">卸载模型</button>' +
         '</div>';
       });
     }
@@ -4508,7 +4535,7 @@
     }
 
     html += '<div class="seg" style="margin:0 0 12px">' +
-      '<button class="tab' + (backendKind === 'local_dream' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="local_dream">⚡ Local Dream</button>' +
+      '<button class="tab' + (backendKind === 'local_dream' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="local_dream">⚡ 内置生图</button>' +
       (chip.isSnapdragon ? '<button class="tab' + (backendKind === 'kengine' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="kengine">🚀 Kengine</button>' : '') +
       '<button class="tab' + (backendKind === 'remote' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="remote">☁️ 云端 API</button>' +
     '</div>';
@@ -4655,7 +4682,7 @@
           '<div class="row" style="justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--line)">' +
             '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:600;word-break:break-all">' + esc(m.name) + '</div>' +
             '<div class="muted" style="font-size:11px">' + esc(m.format) + (st.engine.model === m.path ? ' · 当前自动选中' : '') + '</div></div>' +
-            '<span class="pill">已就绪</span></div>'
+            '<span class="pill">已就绪</span>' + '<button class="btn danger sm" data-act="uninstallLocalModel" data-path="' + esc(m.path) + '" data-name="' + esc(m.name) + '" data-size="' + (Number(m.size) || 0) + '" style="flex-shrink:0">卸载模型</button>' + '</div>'
         ).join('') +
         scan.zips.map((m) =>
           '<div class="row" style="justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--line)">' +
@@ -4668,8 +4695,13 @@
       html += '<div class="card" style="border-color:var(--warn)">' +
         '<div style="font-weight:700">⚠️ ' + scan.mismatch.length + ' 个已下载模型格式不匹配</div>' +
         '<div class="muted" style="font-size:11.5px;margin-top:6px;line-height:1.6">' +
-        scan.mismatch.map((m) => esc(m.name)).join('、') +
-        '<br>这些是 safetensors 格式，Local Dream 跑不了（需要骁龙 Kengine 或云端 API）。本机请用下方 SD1.5 MNN，一键下载后自动识别启动。</div></div>';
+        scan.mismatch.map((m) =>
+          '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)">' +
+            '<div style="flex:1;min-width:0;word-break:break-all">' + esc(m.name) + (m.size > 0 ? ' <span class="muted">(' + esc(fmtBytes(m.size)) + ')</span>' : '') + '</div>' +
+            '<button class="btn danger sm" data-act="uninstallLocalModel" data-path="' + esc(m.path) + '" data-name="' + esc(m.name) + '" data-size="' + (Number(m.size) || 0) + '" style="flex-shrink:0">卸载模型</button>' +
+          '</div>'
+        ).join('') +
+        '<br>这些是 safetensors 格式，内置引擎跑不了（需要骁龙 Kengine 或云端 API）。本机请用下方 SD1.5 MNN，一键下载后自动识别，APP 内直接生图。</div></div>';
     }
     html += renderMnnDownloadCard(scan);
     const models = NS.fs.list(NS.paths.modelsDir).filter((f) => f.isDir);
@@ -4679,15 +4711,16 @@
 
     html += '<div class="card" style="display:flex;align-items:center;gap:10px">' +
       '<span class="status-dot ' + (status.running ? 'green' : 'red') + '"></span>' +
-      '<div style="flex:1"><div style="font-weight:600">' + (status.running ? 'Local Dream 运行中' : 'Local Dream 未启动') + '</div>' +
-      '<div class="sub">' + (status.running ? '端口 ' + status.port + ' · ' + esc(status.type) + ' · 闲置 10 分钟自动卸载' : '首次加载约 10~40 秒 · 适合 SD 1.5 / SDXL 快速出图') + '</div></div></div>';
+      '<div style="flex:1"><div style="font-weight:600">' + (status.running ? '内置生图引擎就绪' : '内置生图引擎') + '</div>' +
+      '<div class="sub">' + (status.running ? '端口 ' + status.port + ' · ' + esc(status.type) + ' · 闲置 10 分钟自动卸载' : 'APP 内直接生图，不用装外部软件 · SD1.5 MNN') + '</div></div></div>';
 
     html += '<div class="h2">本地模型文件夹（自动识别）</div><div class="muted" style="margin:-4px 0 10px">下载的 MNN 模型会自动解压、自动识别、自动选中，不用手动放文件夹。</div>';
     if (!models.length && !scan.runnable.length) html += '<div class="card muted">还没找到可跑的 MNN 模型，点上方「一键下载」即可，下载完自动就绪。</div>';
     for (const m of models) {
       const p = NS.fs.join(NS.paths.modelsDir, m.name);
       html += '<div class="model-item' + (p === cur ? ' active' : '') + '" data-act="pickModel" data-path="' + esc(p) + '">' +
-        '<span>' + esc(m.name) + '</span>' + (p === cur ? '<span class="pill">当前</span>' : '') + '</div>';
+        '<span>' + esc(m.name) + '</span>' + (p === cur ? '<span class="pill">当前</span>' : '') +
+        '<button class="btn danger sm" data-act="uninstallLocalModel" data-path="' + esc(p) + '" data-name="' + esc(m.name) + '" style="flex-shrink:0">卸载模型</button></div>';
     }
 
     html += '<div class="h2">启动参数</div><div class="card">' +
@@ -5226,13 +5259,32 @@
       renderEngine();
     },
     hubDeleteLocal: (el) => {
+      uninstallLocalModelAsk(
+        el.getAttribute('data-path') || '',
+        el.getAttribute('data-name') || '',
+        Number(el.getAttribute('data-size')) || 0
+      );
+    },
+    uninstallLocalModel: (el) => {
+      uninstallLocalModelAsk(
+        el.getAttribute('data-path') || '',
+        el.getAttribute('data-name') || '',
+        Number(el.getAttribute('data-size')) || 0
+      );
+    },
+    uninstallLocalModelConfirm: (el) => {
       const p = el.getAttribute('data-path') || '';
+      const name = el.getAttribute('data-name') || '';
+      closeOverlay();
       if (!p) return;
+      // 复用现有 deleteLocalFile 通道（bridge NS.downloader.deleteFile ->
+      // shim 过滤本地模型缓存 -> RN 物理删除后回调 __nsLocalFileDeleted
+      // 刷新识别）；这里先本地刷新一次，RN 回调再刷新一次对齐真实文件。
       if (NS.downloader && NS.downloader.deleteFile(p)) {
-        NS.toast('已删除本地文件');
-        renderEngine();
+        NS.toast('已卸载模型' + (name ? '：' + name : ''));
+        refreshAfterModelUninstall(p);
       } else {
-        NS.toast('删除失败');
+        NS.toast('卸载失败');
       }
     },
     applyImgRecipe: (el) => {

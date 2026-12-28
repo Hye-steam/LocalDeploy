@@ -466,7 +466,8 @@
         "download": "Download",
         "remove": "Remove",
         "load": "Load",
-        "offload": "Offload"
+        "offload": "Offload",
+        "uninstall": "Uninstall"
       },
       "labels": {
         "skills": "Skills: ",

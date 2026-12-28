@@ -6,4 +6,13 @@
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
     </style>
 
+    <!-- Splash theme for MainActivity: black-purple (#0A0514) window
+         background with the centered app icon, shown until React
+         Native draws its first frame. -->
+    <style name="SplashTheme" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/splash_background</item>
+        <item name="android:statusBarColor">#0A0514</item>
+        <item name="android:navigationBarColor">#0A0514</item>
+    </style>
+
 </resources>

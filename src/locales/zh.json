@@ -448,7 +448,7 @@
     "modelCard": {
       "alerts": {
         "deleteTitle": "删除模型",
-        "deleteMessage": "您确定要删除此已下载的模型吗？",
+        "deleteMessage": "确定要卸载并删除这个已下载模型的文件吗？删除后如需使用要重新下载。",
         "removeTitle": "删除模型",
         "removeMessage": "您确定要从列表中删除此模型吗？"
       },
@@ -457,7 +457,8 @@
         "download": "下载",
         "remove": "删除",
         "load": "加载",
-        "offload": "卸载"
+        "offload": "卸载",
+        "uninstall": "卸载模型"
       },
       "labels": {
         "skills": "技能: ",

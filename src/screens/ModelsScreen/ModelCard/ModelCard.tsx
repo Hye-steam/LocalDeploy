@@ -228,8 +228,10 @@ export const ModelCard: React.FC<ModelCardProps> = observer(
               {text: l10n.common.cancel, style: 'cancel'},
               {
                 text: l10n.common.delete,
+                style: 'destructive',
                 onPress: async () => {
                   await modelStore.deleteModel(model);
+                  await modelStore.refreshDownloadStatuses();
                 },
               },
             ],
@@ -554,14 +556,22 @@ export const ModelCard: React.FC<ModelCardProps> = observer(
               />
             </TouchableOpacity>
 
-            <TouchableOpacity
+            {/* Uninstall: confirm, then delete the downloaded file
+                (modelStore.deleteModel) and refresh the list state. */}
+            <Button
               testID="delete-button"
+              icon="trash-can-outline"
+              mode="outlined"
+              compact
               onPress={() => handleDelete()}
-              style={styles.iconButton}
-              accessibilityRole="button"
-              accessibilityLabel={l10n.common.delete}>
-              <TrashIcon width={16} height={16} stroke={theme.colors.error} />
-            </TouchableOpacity>
+              style={[
+                styles.uninstallButton,
+                {borderColor: theme.colors.error},
+              ]}
+              textColor={theme.colors.error}
+              accessibilityLabel={l10n.models.modelCard.buttons.uninstall}>
+              {l10n.models.modelCard.buttons.uninstall}
+            </Button>
 
             <TouchableOpacity
               testID="expand-details-button"
@@ -775,6 +785,13 @@ export const ModelCard: React.FC<ModelCardProps> = observer(
                   ellipsizeMode="middle">
                   {model.name}
                 </Text>
+                {model.isDeviceRecommended ? (
+                  <View
+                    style={styles.recommendedBadge}
+                    testID={`recommended-badge-${cardId}`}>
+                    <Text style={styles.recommendedBadgeText}>本机推荐</Text>
+                  </View>
+                ) : null}
               </View>
               <View style={styles.headerRight}>
                 {isRemoteModel ? (

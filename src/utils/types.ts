@@ -647,6 +647,10 @@ export interface Model {
   // user-added HF/LOCAL or downloaded models.
   isRulePreset?: boolean;
 
+  // Top device-tier pick (chip/RAM classified): badge + sort-first +
+  // default-selected when downloaded and nothing else is active.
+  isDeviceRecommended?: boolean;
+
   // Remote model fields (for models from OpenAI-compatible servers)
   serverId?: string; // Reference to ServerConfig.id for remote models
   serverName?: string; // Denormalized for display convenience

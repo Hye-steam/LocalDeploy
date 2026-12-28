@@ -1,4 +1,4 @@
-name: Build LocalDeploy v0.2.0
+name: Build LocalDeploy v0.3.0
 on:
   workflow_dispatch:
 jobs:
@@ -16,7 +16,7 @@ jobs:
           large-packages: true
           docker-images: true
           swap-storage: false
-      # Source is forked into this repo (LocalDeploy v0.2.0, PocketPal base).
+      # Source is forked into this repo (LocalDeploy v0.3.0, PocketPal base).
       # No upstream checkout and no sed patching: renames/package/version
       # are already committed in the source tree.
       - uses: actions/checkout@v4
@@ -32,8 +32,8 @@ jobs:
           grep -q '"name": "PocketPal"' app.json
           grep -q '"displayName": "LocalDeploy"' app.json
           grep -q 'applicationId "app.localdeploy"' android/app/build.gradle
-          grep -q 'versionName "0.2.0"' android/app/build.gradle
-          grep -q 'versionCode 2' android/app/build.gradle
+          grep -q 'versionName "0.3.0"' android/app/build.gradle
+          grep -q 'versionCode 3' android/app/build.gradle
           grep -q 'abiFilters "arm64-v8a"' android/app/build.gradle
       - name: Create dummy google-services.json
         run: |
@@ -116,5 +116,5 @@ jobs:
         run: df -h; free -m; ls -lh android/app/build/outputs/apk/prod/release/ || true
       - uses: actions/upload-artifact@v4
         with:
-          name: LocalDeploy-v0.2.0
+          name: LocalDeploy-v0.3.0
           path: android/app/build/outputs/apk/prod/release/*.apk

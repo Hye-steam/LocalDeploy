@@ -27,9 +27,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-  - uses: android-actions/setup-android@v3
-  - name: Verify Android SDK
-  run: echo "ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME"  
+ - uses: android-actions/setup-android@v3
+ - name: Verify Android SDK
+      run: echo "ANDROID_HOME=$ANDROID_HOME"; ls "$ANDROID_HOME"  
       - name: Verify LocalDeploy identity (fail fast)
         run: |
           grep -q '"name": "PocketPal"' app.json

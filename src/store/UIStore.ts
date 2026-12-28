@@ -27,6 +27,7 @@ export class UIStore {
       filters: [] as string[],
       expandedGroups: {
         [UIStore.GROUP_KEYS.READY_TO_USE]: true,
+        [UIStore.GROUP_KEYS.AVAILABLE_TO_DOWNLOAD]: true,
       },
     },
   };

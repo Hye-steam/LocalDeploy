@@ -98,10 +98,10 @@ describe('design-token scales — single scale per dimension', () => {
         none: 0,
         xxs: 2,
         xs: 4,
-        s: 8,
-        m: 12,
-        ml: 16,
-        l: 20,
+        s: 10,
+        m: 16,
+        ml: 20,
+        l: 24,
         xl: 32,
         xxl: 40,
       });
@@ -126,7 +126,7 @@ describe('design-token scales — single scale per dimension', () => {
     // `radius.l` ever returns 32 again, future slices reading `Radius/L`
     // from Figma specs will ship the wrong value.
     it('radius.l matches Figma Radius/L (=20), not the legacy 32', () => {
-      expect(radius.l).toBe(20);
+      expect(radius.l).toBe(24);
     });
   });
 

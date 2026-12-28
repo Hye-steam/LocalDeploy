@@ -125,6 +125,12 @@ class DownloadEngine(
         private var totalBytes = row.totalBytes
         private var lastByteAt = now()
         private var bytesWritten = 0L
+        // Mirror fallback chain: hf-mirror may 308-redirect to
+        // huggingface.co (unreachable in CN); ModelScope serves the same
+        // repo/file from a domestic CDN when it hosts it.
+        private val urls: List<String> = fallbackUrls(row.url)
+        private var urlIndex = 0
+        private val currentUrl: String get() = urls[urlIndex % urls.size]
 
         suspend fun run(): End {
             adopt()?.let { return it }
@@ -134,7 +140,15 @@ class DownloadEngine(
             while (true) {
                 if (signal.stopped) return End.Stopped
                 when (val attempt = attempt(if (part.exists()) part.length() else 0L)) {
-                    is Attempt.Finished -> return if (attempt.end == End.Completed) commit() else attempt.end
+                    is Attempt.Finished -> {
+                        val end = attempt.end
+                        if (end is End.Failed && urlIndex < urls.size - 1 && bytesWritten == 0L) {
+                            urlIndex++
+                            Log.w(TAG, "Download failed, trying fallback mirror: $currentUrl")
+                            continue
+                        }
+                        return if (end == End.Completed) commit() else end
+                    }
                     Attempt.Restart -> {
                         part.delete()
                         if (restarted) return End.Failed(REMOTE_CHANGED_ERROR)
@@ -143,6 +157,10 @@ class DownloadEngine(
                         totalBytes = 0
                     }
                     Attempt.Transient -> {
+                        if (bytesWritten == 0L && urls.size > 1) {
+                            urlIndex = (urlIndex + 1) % urls.size
+                            Log.w(TAG, "Transient failure, rotating to mirror: $currentUrl")
+                        }
                         if (bytesWritten > bytesAtLastFailure) backoffMs = INITIAL_BACKOFF_MS
                         bytesAtLastFailure = bytesWritten
                         if (now() - lastByteAt >= GIVE_UP_AFTER_MS) return End.GaveUp(bytesWritten > 0)
@@ -195,7 +213,7 @@ class DownloadEngine(
 
         private fun request(offset: Long): Request =
             Request.Builder()
-                .url(row.url)
+                .url(currentUrl)
                 .header("User-Agent", "PocketPal/${BuildConfig.VERSION_NAME} (ai.pocketpal)")
                 .apply {
                     row.authToken?.let { header("Authorization", "Bearer $it") }
@@ -393,6 +411,17 @@ class DownloadEngine(
         private const val LINKED_SIZE = "x-linked-size"
         private const val MODEL_SUFFIX = ".gguf"
         private val MODEL_MAGIC = "GGUF".toByteArray(Charsets.US_ASCII)
+
+        fun fallbackUrls(url: String): List<String> {
+            val mirror = Regex("""^https://hf-mirror\\.com/([^/]+/[^/]+)/resolve/[^/]+/(.+)$""")
+            val m = mirror.find(url) ?: return listOf(url)
+            val (repo, file) = m.destructured
+            return listOf(
+                url,
+                "https://modelscope.cn/models/$repo/resolve/master/$file",
+                "https://huggingface.co/$repo/resolve/main/$file",
+            )
+        }
 
         val sharedClient: OkHttpClient by lazy {
             OkHttpClient.Builder()

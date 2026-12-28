@@ -110,6 +110,7 @@ export const buildTheme = ({
 
   return {
     ...baseTheme,
+    roundness: 4,
     colors: {
       // Keep any Paper-internal keys (e.g. elevation tints) the tokens
       // module doesn't explicitly enumerate.
@@ -119,9 +120,9 @@ export const buildTheme = ({
       ...tokens.colors,
     },
     borders: {
-      inputBorderRadius: 16,
-      messageBorderRadius: 15,
-      default: 12,
+      inputBorderRadius: 20,
+      messageBorderRadius: 18,
+      default: 16,
     },
     // Legacy fonts surface — preserved VERBATIM.
     // Components that read `theme.fonts.bodyMedium`, `theme.fonts.titleSmall`,

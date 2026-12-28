@@ -464,14 +464,14 @@ export const ModelCard: React.FC<ModelCardProps> = observer(
             <Button
               testID="download-button"
               icon="download"
-              mode="outlined"
+              mode="contained"
               onPress={() => modelStore.checkSpaceAndDownload(model.id)}
               disabled={!storageOk}
               style={[
                 styles.primaryActionButton,
                 storageOk
                   ? {
-                      backgroundColor: theme.colors.btnDownloadBg,
+                      backgroundColor: theme.colors.primary,
                       borderColor: theme.colors.btnDownloadBorder,
                     }
                   : {
@@ -479,7 +479,7 @@ export const ModelCard: React.FC<ModelCardProps> = observer(
                       borderColor: theme.colors.outline,
                     },
               ]}
-              textColor={theme.colors.btnDownloadText}>
+              textColor={theme.colors.onPrimary}>
               {l10n.models.modelCard.buttons.download}
             </Button>
 

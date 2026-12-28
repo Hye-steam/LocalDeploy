@@ -3,63 +3,65 @@
    ============================================================ */
 :root,
 body[data-theme="editorial_sage"] {
-  --bg: #F4F5F2;
-  --bg-grad: none;
+  --bg: #F6F2FF;
+  --bg-grad: radial-gradient(circle at 85% 0%, rgba(139, 92, 246, 0.14), transparent 45%);
   --bg2: #FFFFFF;
-  --bg3: #EAECE7;
-  --line: #E2E5DF;
-  --line2: #CFD5CC;
-  --fg: #1F2421;
-  --fg2: #5A645E;
-  --fg3: #8A948E;
-  --acc: #2F6F5E;
-  --acc2: #24584A;
+  --bg3: #EDE9FE;
+  --line: #E4DBFA;
+  --line2: #C9B8F2;
+  --fg: #221133;
+  --fg2: #5B4A7A;
+  --fg3: #8B7BA8;
+  --acc: #7C3AED;
+  --acc2: #6D28D9;
   --acc-fg: #FFFFFF;
-  --acc-soft: rgba(47, 111, 94, 0.11);
+  --acc-soft: rgba(124, 58, 237, 0.11);
   --amber: #B45309;
   --amber-soft: #FEF3C7;
-  --pill-bg: #1C222B;
-  --pill-fg: #F1F5F9;
-  --pill-border: rgba(255, 255, 255, 0.08);
+  --pill-bg: #2A1650;
+  --pill-fg: #F5F0FF;
+  --pill-border: rgba(167, 139, 250, 0.35);
   --dock-bg: rgba(255, 255, 255, 0.94);
-  --dock-shadow: 0 8px 28px rgba(31, 36, 33, 0.09);
+  --dock-shadow: 0 8px 28px rgba(76, 29, 149, 0.14);
   --ok: #16A34A;
   --warn: #D97706;
   --bad: #DC2626;
   --font-head: "Noto Serif SC", "Songti SC", Georgia, serif;
   --font-body: system-ui, "Noto Sans SC", "PingFang SC", sans-serif;
   --font-prose: system-ui, "Noto Sans SC", "PingFang SC", sans-serif;
-  --r: 18px;
-  --r-s: 12px;
+  --r: 20px;
+  --r-s: 14px;
 }
 
 /* 2. 深夜·曜石极客（方案B暗黑风） */
 body[data-theme="obsidian_dark"] {
-  --bg: #0D1017;
-  --bg-grad: radial-gradient(circle at 80% 0%, rgba(109, 140, 255, 0.08), transparent 45%);
-  --bg2: #151A24;
-  --bg3: #1E2534;
-  --line: #252C3B;
-  --line2: #343E52;
-  --fg: #E9EDF5;
-  --fg2: #9AA5B8;
-  --fg3: #667185;
-  --acc: #6D8CFF;
-  --acc2: #8CA5FF;
-  --acc-fg: #FFFFFF;
-  --acc-soft: rgba(109, 140, 255, 0.16);
+  --bg: #0A0514;
+  --bg-grad: radial-gradient(circle at 80% 0%, rgba(139, 92, 246, 0.20), transparent 45%), radial-gradient(circle at 10% 90%, rgba(192, 38, 211, 0.10), transparent 40%);
+  --bg2: #150E26;
+  --bg3: #211540;
+  --line: #2E1E52;
+  --line2: #4C3575;
+  --fg: #F1EAFF;
+  --fg2: #C9BCE8;
+  --fg3: #8B7BA8;
+  --acc: #A78BFA;
+  --acc2: #C4B5FD;
+  --acc-fg: #1E1033;
+  --acc-soft: rgba(167, 139, 250, 0.16);
   --amber: #FBBF24;
   --amber-soft: rgba(251, 191, 36, 0.14);
-  --pill-bg: #1A2130;
-  --pill-fg: #E9EDF5;
-  --pill-border: rgba(109, 140, 255, 0.25);
-  --dock-bg: rgba(21, 26, 36, 0.94);
-  --dock-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --pill-bg: #2A1650;
+  --pill-fg: #F5F0FF;
+  --pill-border: rgba(167, 139, 250, 0.40);
+  --dock-bg: rgba(21, 14, 38, 0.94);
+  --dock-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   --ok: #34D399;
   --warn: #FBBF24;
   --bad: #F87171;
   --font-head: system-ui, "Noto Sans SC", sans-serif;
   --font-prose: system-ui, "Noto Sans SC", "PingFang SC", sans-serif;
+  --r: 20px;
+  --r-s: 14px;
 }
 
 /* 3. 仙侠·水墨宣纸 */

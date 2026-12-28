@@ -347,7 +347,7 @@ export const ModelsScreen: React.FC = observer(() => {
   };
 
   const renderGroupHeader = ({item: group}) => {
-    const isExpanded = expandedGroups[group.type];
+    const isExpanded = expandedGroups[group.type] !== false;
     const displayName = filters.includes('grouped')
       ? group.type
       : getGroupDisplayName(group.type);

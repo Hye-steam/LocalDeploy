@@ -25,30 +25,30 @@ import {withOpacity, stateLayerOpacity} from '../../utils/colorUtils';
 import {TokenColors} from './types';
 
 // Light base colors (verbatim from src/utils/theme.ts:111-147).
-const LIGHT_PRIMARY = '#333333';
-const LIGHT_SECONDARY = '#1E4DF6';
-const LIGHT_TERTIARY = '#7880FF';
+const LIGHT_PRIMARY = '#7C3AED';
+const LIGHT_SECONDARY = '#8B5CF6';
+const LIGHT_TERTIARY = '#C026D3';
 const LIGHT_ERROR = '#FF653F';
-const LIGHT_BACKGROUND = '#ffffff';
-const LIGHT_ON_BACKGROUND = '#111111';
-const LIGHT_SURFACE = '#F9FAFB';
-const LIGHT_ON_SURFACE = '#333333';
+const LIGHT_BACKGROUND = '#F6F2FF';
+const LIGHT_ON_BACKGROUND = '#221133';
+const LIGHT_SURFACE = '#FFFFFF';
+const LIGHT_ON_SURFACE = '#2E1A47';
 const LIGHT_INVERSE_ON_SURFACE = '#fcfcfc';
 
 export const lightColors: TokenColors = {
   // MD3 base palette (light)
   primary: LIGHT_PRIMARY,
   onPrimary: '#FFFFFF',
-  primaryContainer: '#DEE0E6',
-  onPrimaryContainer: '#2D2F33',
+  primaryContainer: '#EDE9FE',
+  onPrimaryContainer: '#4C1D95',
   secondary: LIGHT_SECONDARY,
   onSecondary: '#FFFFFF',
-  secondaryContainer: '#E0E0E0',
-  onSecondaryContainer: '#424242',
+  secondaryContainer: '#E9E2FF',
+  onSecondaryContainer: '#5B21B6',
   tertiary: LIGHT_TERTIARY,
   onTertiary: '#FFFFFF',
-  tertiaryContainer: '#F1F3FF',
-  onTertiaryContainer: '#013332',
+  tertiaryContainer: '#FAE8FF',
+  onTertiaryContainer: '#701A75',
   error: LIGHT_ERROR,
   onError: '#FFFFFF',
   errorContainer: '#E6ACA9',
@@ -57,8 +57,8 @@ export const lightColors: TokenColors = {
   onBackground: LIGHT_ON_BACKGROUND,
   surface: LIGHT_SURFACE,
   onSurface: LIGHT_ON_SURFACE,
-  surfaceVariant: '#e4e4e6',
-  onSurfaceVariant: '#646466',
+  surfaceVariant: '#E9E2FF',
+  onSurfaceVariant: '#6D5A8A',
   outline: withOpacity(LIGHT_PRIMARY, 0.05),
   outlineVariant: '#a1a1a1',
   mutedLight: '#e5e3e1',
@@ -112,7 +112,7 @@ export const lightColors: TokenColors = {
   menuDangerText: LIGHT_ERROR,
 
   // Messages
-  authorBubbleBackground: '#f2f2f2',
+  authorBubbleBackground: '#7C3AED',
   receivedMessageDocumentIcon: LIGHT_PRIMARY,
   sentMessageDocumentIcon: LIGHT_ON_SURFACE,
   userAvatarImageBackground: 'transparent',
@@ -125,12 +125,12 @@ export const lightColors: TokenColors = {
   searchBarBackground: 'rgba(118, 118, 128, 0.12)',
 
   // Thinking bubble
-  thinkingBubbleBackground: '#f0f5fa',
-  thinkingBubbleText: '#0a5999',
-  thinkingBubbleBorder: 'rgba(10, 89, 153, 0.4)',
-  thinkingBubbleShadow: '#0a5999',
-  thinkingBubbleChevronBackground: 'rgba(10, 89, 153, 0.1)',
-  thinkingBubbleChevronBorder: 'rgba(10, 89, 153, 0.2)',
+  thinkingBubbleBackground: '#F1EAFE',
+  thinkingBubbleText: '#6D28D9',
+  thinkingBubbleBorder: 'rgba(124, 58, 237, 0.35)',
+  thinkingBubbleShadow: '#8B5CF6',
+  thinkingBubbleChevronBackground: 'rgba(124, 58, 237, 0.1)',
+  thinkingBubbleChevronBorder: 'rgba(124, 58, 237, 0.2)',
 
   // Status bar
   bgStatusActive: '#22c55e',
@@ -138,9 +138,9 @@ export const lightColors: TokenColors = {
   statusLoaded: '#1e9e4f',
 
   // Buttons
-  btnPrimaryBg: '#eff6ff',
-  btnPrimaryBorder: '#bfdbff',
-  btnPrimaryText: '#1447e6',
+  btnPrimaryBg: '#EDE9FE',
+  btnPrimaryBorder: '#C4B5FD',
+  btnPrimaryText: '#6D28D9',
   btnReadyBg: '#ecfdf5',
   btnReadyBorder: '#bbf7d0',
   btnReadyText: '#047857',
@@ -155,39 +155,39 @@ export const lightColors: TokenColors = {
 
   // Accent — peach pill background (canonical Figma `Color/Accent/Peach`).
   accent: {
-    peach: '#FCE7CF',
+    peach: '#EDE9FE',
     // Progress-bar fill (canonical Figma `Color/Green/Strong`).
-    greenStrong: '#7c8e8a',
+    greenStrong: '#8B5CF6',
   },
 };
 
 // Dark base values from canonical Figma. Where the canonical dark binding
 // differs visibly from the current dark Theme value, the current value
 // wins to avoid visual regression (tracked as a designer follow-up).
-const DARK_PRIMARY = '#DADDE6';
-const DARK_SECONDARY = '#95ABE6';
-const DARK_TERTIARY = '#80E6E4';
+const DARK_PRIMARY = '#A78BFA';
+const DARK_SECONDARY = '#C4B5FD';
+const DARK_TERTIARY = '#E879F9';
 const DARK_ERROR = '#FF653F';
-const DARK_BACKGROUND = '#000000';
+const DARK_BACKGROUND = '#0A0514';
 const DARK_ON_BACKGROUND = '#ffffff';
-const DARK_SURFACE = '#0E0E0E';
-const DARK_ON_SURFACE = '#E2E2E2';
+const DARK_SURFACE = '#150E26';
+const DARK_ON_SURFACE = '#EDE9FE';
 const DARK_INVERSE_ON_SURFACE = '#333333';
 
 export const darkColors: TokenColors = {
   // MD3 base palette (dark) — verbatim from canonical Figma
   primary: DARK_PRIMARY,
-  onPrimary: '#44464C',
-  primaryContainer: '#5B5E66',
-  onPrimaryContainer: '#DEE0E6',
+  onPrimary: '#FFFFFF',
+  primaryContainer: '#7C3AED',
+  onPrimaryContainer: '#F5F0FF',
   secondary: DARK_SECONDARY,
-  onSecondary: '#11214C',
-  secondaryContainer: '#424242',
-  onSecondaryContainer: '#E0E0E0',
+  onSecondary: '#2E1065',
+  secondaryContainer: '#3B2566',
+  onSecondaryContainer: '#EDE9FE',
   tertiary: DARK_TERTIARY,
-  onTertiary: '#014C4C',
-  tertiaryContainer: '#016665',
-  onTertiaryContainer: '#9EE6E5',
+  onTertiary: '#4A044E',
+  tertiaryContainer: '#701A75',
+  onTertiaryContainer: '#FAE8FF',
   error: DARK_ERROR,
   onError: '#4C100D',
   errorContainer: '#661511',
@@ -196,13 +196,13 @@ export const darkColors: TokenColors = {
   onBackground: DARK_ON_BACKGROUND,
   surface: DARK_SURFACE,
   onSurface: DARK_ON_SURFACE,
-  surfaceVariant: '#646466',
-  onSurfaceVariant: '#e3e4e6',
-  outline: '#444444',
+  surfaceVariant: '#2A1B47',
+  onSurfaceVariant: '#C9BCE8',
+  outline: '#4C3575',
   outlineVariant: '#a1a1a1',
-  mutedLight: '#3a3937',
+  mutedLight: '#241640',
   // Figma `Color/Secondary/Default` — dark binding from canonical file.
-  secondaryDefault: '#2a2928',
+  secondaryDefault: '#1E1238',
   // MD3 extras
   surfaceDisabled: withOpacity('#333333', 0.12),
   onSurfaceDisabled: withOpacity('#e5e5e6', 0.38),
@@ -242,7 +242,7 @@ export const darkColors: TokenColors = {
   focusStateOpacity: stateLayerOpacity.focus,
 
   // Menu
-  menuBackground: '#2a2a2a',
+  menuBackground: '#1B1132',
   menuBackgroundDimmed: withOpacity(DARK_SURFACE, 0.9),
   menuBackgroundActive: withOpacity(DARK_PRIMARY, 0.08),
   menuSeparator: withOpacity(DARK_PRIMARY, 0.5),
@@ -251,7 +251,7 @@ export const darkColors: TokenColors = {
   menuDangerText: DARK_ERROR,
 
   // Messages
-  authorBubbleBackground: '#212121',
+  authorBubbleBackground: '#7C3AED',
   receivedMessageDocumentIcon: DARK_PRIMARY,
   sentMessageDocumentIcon: DARK_ON_SURFACE,
   userAvatarImageBackground: 'transparent',
@@ -264,12 +264,12 @@ export const darkColors: TokenColors = {
   searchBarBackground: 'rgba(28, 28, 30, 0.92)',
 
   // Thinking bubble
-  thinkingBubbleBackground: '#142e4d',
-  thinkingBubbleText: '#6abaff',
-  thinkingBubbleBorder: 'rgba(74, 140, 199, 0.6)',
-  thinkingBubbleShadow: '#4a9fff',
-  thinkingBubbleChevronBackground: 'rgba(74, 140, 199, 0.15)',
-  thinkingBubbleChevronBorder: 'rgba(74, 140, 199, 0.3)',
+  thinkingBubbleBackground: '#241243',
+  thinkingBubbleText: '#C4B5FD',
+  thinkingBubbleBorder: 'rgba(167, 139, 250, 0.5)',
+  thinkingBubbleShadow: '#8B5CF6',
+  thinkingBubbleChevronBackground: 'rgba(167, 139, 250, 0.15)',
+  thinkingBubbleChevronBorder: 'rgba(167, 139, 250, 0.3)',
 
   // Status bar
   bgStatusActive: '#22c55e',
@@ -277,9 +277,9 @@ export const darkColors: TokenColors = {
   statusLoaded: '#34c768',
 
   // Buttons
-  btnPrimaryBg: '#0f1629',
-  btnPrimaryBorder: '#192645',
-  btnPrimaryText: '#93c5fd',
+  btnPrimaryBg: '#2A1650',
+  btnPrimaryBorder: '#5B21B6',
+  btnPrimaryText: '#C4B5FD',
   btnReadyBg: '#052e16',
   btnReadyBorder: '#166534',
   btnReadyText: '#6ee7b7',
@@ -294,8 +294,8 @@ export const darkColors: TokenColors = {
 
   // Accent — peach pill background (dark binding from canonical Figma).
   accent: {
-    peach: '#7A4A1F',
+    peach: '#3B2566',
     // Progress-bar fill — dark binding mirrors the light token (same hue).
-    greenStrong: '#7c8e8a',
+    greenStrong: '#A78BFA',
   },
 };

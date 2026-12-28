@@ -120,12 +120,12 @@ describe('typography tokens', () => {
   describe('mode resolution', () => {
     it('resolveTokens("light") returns lightColors bound', () => {
       const t = resolveTokens('light');
-      expect(t.colors.background).toBe('#ffffff');
+      expect(t.colors.background).toBe('#F6F2FF');
     });
 
     it('resolveTokens("dark") returns darkColors bound', () => {
       const t = resolveTokens('dark');
-      expect(t.colors.background).toBe('#000000');
+      expect(t.colors.background).toBe('#0A0514');
     });
 
     it('typography binding is shared across modes (locale swap is in builder)', () => {

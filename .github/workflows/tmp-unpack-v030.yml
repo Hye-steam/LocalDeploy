@@ -1,0 +1,43 @@
+name: tmp-unpack-v030
+on:
+  push:
+    branches: [pocketpal-base]
+    paths: ['.github/workflows/tmp-unpack-v030.yml']
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: pocketpal-base
+          fetch-depth: 0
+      - name: Download archive from temporary release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download tmp-v030-upload --repo "$GITHUB_REPOSITORY" --pattern 'localdeploy-v030-src.tar.gz' --dir /tmp/dl
+          ls -lh /tmp/dl/localdeploy-v030-src.tar.gz
+      - name: Unpack and commit
+        run: |
+          set -e
+          mkdir -p /tmp/src
+          tar -xzf /tmp/dl/localdeploy-v030-src.tar.gz -C /tmp/src
+          echo "--- top level ---"
+          ls -la /tmp/src
+          SRC=/tmp/src
+          if [ ! -f "$SRC/package.json" ]; then
+            INNER=$(find /tmp/src -maxdepth 2 -name package.json | head -1)
+            SRC=$(dirname "$INNER")
+          fi
+          echo "SRC=$SRC"
+          ls "$SRC" | head -50
+          rsync -a --exclude '.git' --exclude '.github/workflows/build-pocketpal.yml' --exclude '.github/workflows/tmp-unpack-v030.yml' --exclude 'localdeploy-v030-src.tar.gz' "$SRC"/ ./
+          rm -f localdeploy-v030-src.tar.gz .github/workflows/tmp-unpack-v030.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short | head -100
+          git commit -m 'feat: v0.3.0 unified UI and mirror download fix'
+          git push origin HEAD:pocketpal-base

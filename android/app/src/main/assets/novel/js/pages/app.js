@@ -591,7 +591,7 @@
       '<div class="h2">模块</div><div class="grouped-list">' +
       card('navChat', '💬', 'AI 聊天', '本地模型对话 · 角色 Pals') +
       card('navNovel', '📚', '小说创作', books.length + ' 本书 · 角色卡 / 世界书 / 伏笔 / AI 续写') +
-      card('navImage', '🎨', '本地生图', 'Local Dream / Kengine · Anima Turbo 等底模') +
+      card('navImage', '🎨', '本地生图', 'Local Dream · Anima Turbo 等底模') +
       card('navModels', '⚡', '模型管理', '文本模型 / 生图底模 / LoRA 下载与加载') +
       card('navSettings', '⚙️', '设置', '续写参数 / 引擎与权限') +
       '</div>';
@@ -2968,6 +2968,32 @@
       scanDirs.push('/sdcard/NovelStudio/models/image');
     }
 
+    // 真实下载目录（原生 DownloadEngine 落盘，经 listLocalModels 读回）：
+    // VFS 里看不到这些文件，只扫 NS.fs 会误报「已就绪 0 套」。
+    try {
+      const realFiles = (NS.downloader && NS.downloader.listModels)
+        ? (NS.downloader.listModels('/sdcard/NovelStudio/models/image') || []) : [];
+      const aux = /(vae|text[_-]?encoder|qwen[_-]?3[_-]?0?6b|mmproj|tokenizer)/i;
+      const shards = [];
+      realFiles.forEach((f) => {
+        if (!f || !f.name || f.isPart || !isWeight(f.name)) return;
+        const low = f.name.toLowerCase();
+        if (aux.test(low)) return; // VAE/文本编码器是底模组件，不单独算一套
+        if (/^\d+\.(safetensors|ckpt|pt)$/i.test(f.name)) { shards.push(f); return; }
+        const key = guessPresetKeyFromName(f.name);
+        const label = f.name.replace(/\.(safetensors|gguf|ckpt|pt)$/i, '');
+        addEntry(key || f.path || ('/sdcard/NovelStudio/models/image/' + f.name),
+          label, classifyLocalImageModel(f.name),
+          (f.size > 0 ? fmtBytes(f.size) : '已下载') + ' · 自动识别目录',
+          detectQuantFromNames([f.name]));
+      });
+      if (shards.length) {
+        const sz = shards.reduce((a, f) => a + (Number(f.size) || 0), 0);
+        addEntry('downloaded_shards', '已下载底模（' + shards.length + ' 个分片）',
+          '其他本地模型', fmtBytes(sz) + ' · 自动识别目录', '');
+      }
+    } catch (e) {}
+
     scanDirs.forEach((dir) => {
       if (!dir || !NS.fs || !NS.fs.list) return;
       let list = [];
@@ -3014,6 +3040,22 @@
       });
     });
     return entries;
+  }
+
+  const AUTO_IMAGE_MODEL_DIR = '/sdcard/NovelStudio/models/image';
+  // 已下载模型自动就绪：没手动选目录时，下载目录有模型就自动挂载，不用再选。
+  function autoMountDownloadedImageModels(st) {
+    const kcfg = (st && st.kengine) || {};
+    const local = scanDownloadedImageModels(kcfg);
+    if (local.length && st && !kcfg.modelDir) {
+      st.kengine = kcfg;
+      kcfg.modelDir = AUTO_IMAGE_MODEL_DIR;
+      if (!kcfg.modelType || !local.some((x) => x.value === kcfg.modelType)) {
+        kcfg.modelType = local[0].value;
+      }
+      try { NS.store.saveSettings(st); } catch (e) {}
+    }
+    return local;
   }
 
   function buildGroupedModelOptions(selectedVal, kcfg, showAll) {
@@ -3221,9 +3263,42 @@
     high: { label: '高配', engine: 'Local Dream · SDXL NPU / Kengine', base: 'Anima', model: 'Anima / FLUX.2 Klein 4B', size: '1024×1024', why: '高配可上 Anima 二次元主力底座或 FLUX.2 Klein 写实底座。' },
     flagship: { label: '旗舰', engine: 'Kengine · NPU', base: 'Anima', model: 'Anima Aesthetic / MOSS-Image / FLUX.2 Klein 4B', size: '1024×1024+', why: '旗舰内存充足，Anima 高画质版、MOSS-Image 中文渲染都可跑满。' },
   };
+  // 芯片识别：Kengine 依赖骁龙 Hexagon NPU，天玑/麒麟/Exynos 等用不了，
+  // 且 libkengine.so 未打包。非骁龙（含未识别）一律不推荐、不显示 Kengine。
+  function chipInfo() {
+    let soc = ''; let hw = ''; let chipset = '';
+    try {
+      const st = (NS.llama && NS.llama.status) ? NS.llama.status() : {};
+      soc = String(st.socModel || ''); hw = String(st.hardware || ''); chipset = String(st.chipset || '');
+    } catch (e) {}
+    const raw = (soc + ' ' + hw + ' ' + chipset).trim();
+    const up = raw.toUpperCase();
+    let kind = 'unknown'; let label = raw || '未识别芯片';
+    if (/SNAPDRAGON|骁龙/.test(up) || /^(SM|SDM|MSM|QCM|QRD)\d/.test(up) || /\bQCOM\b/.test(up)) {
+      kind = 'snapdragon'; label = chipset || soc || '骁龙';
+    } else if (/DIMENSITY|天玑/.test(up) || /^MT\d{4}/.test(up) || /\bMT\d{4}\b/.test(up)) {
+      kind = 'dimensity'; label = chipset || ('天玑（' + soc + '）');
+    } else if (/KIRIN|麒麟|HI\d{4}/.test(up)) { kind = 'kirin'; label = chipset || soc; }
+    else if (/EXYNOS|S5E\d/.test(up)) { kind = 'exynos'; label = chipset || soc; }
+    else if (/TENSOR|GS\d{3}/.test(up)) { kind = 'tensor'; label = chipset || soc; }
+    return { kind, label, soc, hardware: hw, chipset, isSnapdragon: kind === 'snapdragon' };
+  }
   function imageTierRec() {
     const info = deviceTierInfo();
-    return Object.assign({ tier: info.tier, ramGB: info.ramGB }, IMAGE_TIER_REC[info.tier] || IMAGE_TIER_REC.mid);
+    const rec = Object.assign({ tier: info.tier, ramGB: info.ramGB }, IMAGE_TIER_REC[info.tier] || IMAGE_TIER_REC.mid);
+    const chip = chipInfo();
+    rec.chip = chip;
+    if (!chip.isSnapdragon) {
+      // 非骁龙：去掉 Kengine，改推本机真能跑的 Local Dream MNN/CPU 或云端
+      if (info.tier === 'flagship' || info.tier === 'high') {
+        rec.engine = 'Local Dream · SDXL MNN';
+        rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了；推荐 Local Dream（SDXL MNN / Anima）本地出图，或云端 API 跑 Anima / MOSS-Image 满血。';
+      } else if (info.tier === 'mid') {
+        rec.engine = 'Local Dream · SDXL MNN';
+        rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了；中配跑 SDXL MNN 或 Anima Turbo 速度画质均衡。';
+      }
+    }
+    return rec;
   }
   function renderImageTierRecCard() {
     const rec = imageTierRec();
@@ -3233,7 +3308,7 @@
         '<div style="flex:1;font-weight:700">📱 本机推荐生图</div>' +
         '<span class="pill" style="background:var(--acc);color:#fff">推荐 · ' + esc(rec.label) + '档</span>' +
       '</div>' +
-      '<div class="sub" style="margin-top:6px">检测档位：' + esc(rec.label) + '（' + esc(rec.tier) + '）' + esc(ramTxt) + '</div>' +
+      '<div class="sub" style="margin-top:6px">检测档位：' + esc(rec.label) + '（' + esc(rec.tier) + '）' + esc(ramTxt) + (rec.chip ? ' · 芯片 ' + esc(rec.chip.label) : '') + '</div>' +
       '<div style="margin-top:6px;font-size:13px">引擎：<strong>' + esc(rec.engine) + '</strong><br>底模：<strong>' + esc(rec.model) + '</strong> · 建议分辨率 ' + esc(rec.size) + '</div>' +
       '<div class="muted" style="font-size:11.5px;margin-top:6px">' + esc(rec.why) + '</div>' +
       '<div class="actions row" style="margin-top:10px"><button class="btn primary sm" data-act="hubJumpImage">🎨 去下载推荐底模</button></div>' +
@@ -4295,11 +4370,19 @@
     }
 
     // ---- 生图引擎子页 ----
-    const backendKind = (st.engine && st.engine.backend) || 'local_dream';
+    const chip = chipInfo();
+    let backendKind = (st.engine && st.engine.backend) || 'local_dream';
+    if (backendKind === 'kengine' && !chip.isSnapdragon) {
+      // 非骁龙没有 Hexagon NPU，Kengine 用不了：自动切回 Local Dream
+      backendKind = 'local_dream';
+      st.engine = st.engine || {};
+      st.engine.backend = 'local_dream';
+      try { NS.store.saveSettings(st); } catch (e) {}
+    }
 
     html += '<div class="seg" style="margin:0 0 12px">' +
       '<button class="tab' + (backendKind === 'local_dream' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="local_dream">⚡ Local Dream</button>' +
-      '<button class="tab' + (backendKind === 'kengine' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="kengine">🚀 Kengine</button>' +
+      (chip.isSnapdragon ? '<button class="tab' + (backendKind === 'kengine' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="kengine">🚀 Kengine</button>' : '') +
       '<button class="tab' + (backendKind === 'remote' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="remote">☁️ 云端 API</button>' +
     '</div>';
     html += '<div class="hub-img-quick">' +
@@ -4339,7 +4422,7 @@
     if (backendKind === 'kengine') {
       const ks = NS.kengine ? NS.kengine.status() : { running: false, libAvailable: false, hexagonArch: 'v75' };
       const kcfg = st.kengine || {};
-      const localModels = scanDownloadedImageModels(kcfg);
+      const localModels = autoMountDownloadedImageModels(st);
       const curModelVal = kcfg.modelType || (localModels[0] ? localModels[0].value : 'anima_turbo');
       const curLocal = localModels.find((x) => x.value === curModelVal);
       const curMeta = findKengineModelMeta(curModelVal);
@@ -4364,7 +4447,7 @@
 
       html += '<div class="h2">模型目录（可直连 Metheus 下载目录）</div>' +
         '<div class="card">' +
-          '<div class="muted" style="word-break:break-all;margin-bottom:8px">' + (kcfg.modelDir ? esc(kcfg.modelDir) : '尚未选择模型目录') + '</div>' +
+          '<div class="muted" style="word-break:break-all;margin-bottom:8px">' + (kcfg.modelDir ? esc(kcfg.modelDir) + (kcfg.modelDir === AUTO_IMAGE_MODEL_DIR ? '（已自动识别下载目录）' : '') : (localModels.length ? esc(AUTO_IMAGE_MODEL_DIR) + '（已自动识别）' : '尚未选择模型目录')) + '</div>' +
           (ks.detectedParts && ks.detectedParts.length ? '<div style="margin-bottom:8px">' + ks.detectedParts.map((p) => '<span class="pill">' + esc(p) + '</span>').join('') + '</div>' : '') +
           '<div class="row"><button class="btn ghost sm" data-act="pickKengineDir">📁 选择模型文件夹</button></div>' +
         '</div>';
@@ -4437,6 +4520,17 @@
     }
 
     const status = NS.engine.status();
+    const downloadedModels = autoMountDownloadedImageModels(st);
+    if (downloadedModels.length) {
+      html += '<div class="h2">本机已下载生图模型（自动识别）</div><div class="card">' +
+        '<div class="muted" style="margin-bottom:8px">已就绪 ' + downloadedModels.length + ' 套 · 目录 ' + esc(AUTO_IMAGE_MODEL_DIR) + '，无需手动选择文件夹。</div>' +
+        downloadedModels.map((m) =>
+          '<div class="row" style="justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--line)">' +
+            '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:600;word-break:break-all">' + esc(m.label) + '</div>' +
+            '<div class="muted" style="font-size:11px">' + esc(m.sub || '') + '</div></div>' +
+            '<span class="pill">已就绪</span></div>'
+        ).join('') + '</div>';
+    }
     const models = NS.fs.list(NS.paths.modelsDir).filter((f) => f.isDir);
     const cur = st.engine.model || '';
     const typeOpts = ['sdxl', 'sd15npu', 'sd15cpu', 'sdxlmnn'].map((t) =>
@@ -4745,9 +4839,17 @@
     },
     quickEngineStart: () => {
       const st = settings();
+      if ((st.engine && st.engine.backend) === 'kengine' && !chipInfo().isSnapdragon) {
+        st.engine.backend = 'local_dream';
+        try { NS.store.saveSettings(st); } catch (e) {}
+        closeOverlay(); setView('engine');
+        NS.toast('本机芯片无骁龙 Hexagon NPU，Kengine 用不了，已切 Local Dream');
+        return;
+      }
       if ((st.engine && st.engine.backend) === 'kengine') {
         const k = st.kengine || {};
-        if (!k.modelDir) { closeOverlay(); setView('engine'); NS.toast('请先选择 Metheus 模型目录'); return; }
+        autoMountDownloadedImageModels(st);
+        if (!k.modelDir) { closeOverlay(); setView('engine'); NS.toast('请先下载生图模型'); return; }
         NS.toast('正在加载 Kengine…');
         const ok = NS.kengine.start(k.modelDir, k.modelType || 'anima_turbo', k.quant || 'int8');
         if (!ok) NS.toast('启动失败，请到引擎页查看部署说明与日志');
@@ -5450,6 +5552,10 @@
     },
     switchImgBackend: (el) => {
       const raw = el.getAttribute('data-kind');
+      if (raw === 'kengine' && !chipInfo().isSnapdragon) {
+        NS.toast('本机芯片无骁龙 Hexagon NPU，Kengine 用不了，已推荐 Local Dream');
+        return;
+      }
       const kind = (raw === 'kengine' || raw === 'remote') ? raw : 'local_dream';
       S.settings.engine.backend = kind;
       NS.store.saveSettings(S.settings);

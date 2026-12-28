@@ -16,6 +16,7 @@ import {observer} from 'mobx-react';
 import {WebView, WebViewMessageEvent} from 'react-native-webview';
 
 import NativeDownloadModule from '../../specs/NativeDownloadModule';
+import NativeHardwareInfo from '../../specs/NativeHardwareInfo';
 import {modelStore} from '../../store';
 import type {GenerationLease} from '../../store/generationLease';
 import {ensureNotificationPermission} from '../../utils/androidPermission';
@@ -110,6 +111,24 @@ DeviceInfo.getTotalMemory()
   })
   .catch(() => {});
 
+// Chip identity for image-engine recommendation: Kengine needs a
+// Snapdragon Hexagon NPU, so the web side must know the SoC (e.g.
+// MT6991 = Dimensity 9400, no Hexagon) instead of assuming Snapdragon.
+let cachedSocModel = '';
+let cachedHardware = '';
+let cachedChipset = '';
+NativeHardwareInfo.getCPUInfo()
+  .then(cpu => {
+    cachedSocModel = cpu.socModel || '';
+    cachedHardware = cpu.hardware || '';
+  })
+  .catch(() => {});
+NativeHardwareInfo.getChipset?.()
+  .then(chipset => {
+    cachedChipset = chipset || '';
+  })
+  .catch(() => {});
+
 function llamaStatus() {
   const running = !!modelStore.engine;
   return {
@@ -120,6 +139,9 @@ function llamaStatus() {
     lastError: running ? '' : '请先到「模型」页加载模型',
     deviceTier: modelStore.deviceTier,
     ramBytes: cachedRamBytes,
+    socModel: cachedSocModel,
+    hardware: cachedHardware,
+    chipset: cachedChipset,
     recommended: {
       totalMB: cachedRamBytes ? Math.round(cachedRamBytes / 1048576) : 0,
     },

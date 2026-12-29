@@ -1,5 +1,6 @@
 package com.pocketpal
 
+import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.*
 import java.io.File
 import kotlin.concurrent.thread

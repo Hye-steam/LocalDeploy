@@ -24,9 +24,7 @@
       return new NS.RemoteImageBackend(st);
     }
     if (!NS.LocalDreamBackend) throw new Error('生图后端未加载');
-    return new NS.LocalDreamBackend({
-      baseUrl: 'http://127.0.0.1:' + ((st.engine && st.engine.port) || 8081),
-    });
+    return new NS.LocalDreamBackend({}); // 内置 SdMnn，无外部端口
   }
 
   /** 把引擎返回的原始 RGB 字节转成 JPEG dataUrl（WebView 里用 canvas） */

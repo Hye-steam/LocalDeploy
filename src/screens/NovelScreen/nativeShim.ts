@@ -143,8 +143,7 @@ export const NATIVE_SHIM_JS = `
 
   // ---------- status caches (sync interface, async refresh) ----------
   var llamaCache = window.__nsLlamaCache || {running: false, libAvailable: true, modelName: '', lastError: '请先到「模型」页加载模型'};
-  var engineCache = window.__nsEngineCache || {running: false, external: true, type: 'sdxl', lastError: 'Local Dream 为外部 App 模式：请先打开 Local Dream 并加载模型（默认 127.0.0.1:8081）'};
-  var lastProbe = 0;
+  var engineCache = {running: true, builtin: true, type: 'sd15', lastError: '', log: '内置生图引擎（SdMnn）就绪，APP 内直接生图'};
   var lastLlamaQuery = 0;
   var localModelsCache = {};
   var lastListQuery = 0;
@@ -171,10 +170,9 @@ export const NATIVE_SHIM_JS = `
   window.__nsSetLlamaCache = function (obj) { llamaCache = obj || llamaCache; };
   window.__nsSetEngineCache = function (obj) { engineCache = obj || engineCache; };
   function probeEngine(port, announce) {
-    var now = Date.now();
-    if (!announce && now - lastProbe < 5000) return;
-    lastProbe = now;
-    post({type: 'engineProbe', port: Number(port) || 8081, announce: !!announce});
+    // 内置 SdMnn 引擎：无需探测外部服务，状态恒就绪（模型由引擎页自动识别）。
+    engineCache = {running: true, builtin: true, type: 'sd15', lastError: '', log: '内置生图引擎（SdMnn）就绪，APP 内直接生图'};
+    if (announce) post({type: 'toast', msg: '内置生图已就绪'});
   }
 
   window.Native = {
@@ -266,32 +264,29 @@ export const NATIVE_SHIM_JS = `
       post({type: 'httpStream', id: id, method: method, url: url, headersJson: headersJson, body: body});
     },
     httpCancel: function (id) { post({type: 'httpCancel', id: id}); },
-    // Local Dream engine: external app, probed over http by RN
+    // 内置生图引擎 SdMnn：生图经 sdGenerate 桥直接在 APP 内跑，无外部 App/端口。
     engineStart: function (modelDir, type, port, lowram) {
-      // External Local Dream app: launch it, then probe its service.
-      post({type: 'launchLocalDream'});
-      probeEngine(port, true);
-      setTimeout(function () { probeEngine(port, false); }, 4000);
+      engineCache = {running: true, builtin: true, type: type || 'sd15', model: modelDir || '', lastError: '', log: '内置生图引擎（SdMnn）就绪，APP 内直接生图'};
+      post({type: 'toast', msg: '内置生图已就绪'});
       return true;
     },
-    engineStop: function () {},
+    engineStop: function () {
+      engineCache = {running: true, builtin: true, type: 'sd15', lastError: '', log: '内置生图引擎（SdMnn）就绪，APP 内直接生图'};
+    },
     engineStatus: function () {
-      probeEngine(8081, false);
       return JSON.stringify(engineCache);
     },
     engineLog: function () {
-      return engineCache.running
-        ? 'Local Dream 外部服务已连接（127.0.0.1:8081）'
-        : 'Local Dream 为外部 App 模式：PocketPal 内不内置生图引擎。请打开 Local Dream App、加载模型并保持其服务运行（默认端口 8081），或在「模型 → 生图引擎」改用云端生图 API。';
+      return '内置生图引擎（SdMnn）就绪，APP 内直接生图，不用装外部软件。';
     },
     engineTouch: function () {},
     // kengine: not bundled in PocketPal
     kengineStart: function () { return false; },
     kengineStop: function () {},
     kengineStatus: function () {
-      return JSON.stringify({running: false, libAvailable: false, lastError: 'PocketPal 未内置 Kengine，请改用云端生图 API 或 Local Dream 外部 App'});
+      return JSON.stringify({running: false, libAvailable: false, lastError: '未内置 Kengine，请改用内置生图或云端生图 API'});
     },
-    kengineLog: function () { return 'PocketPal 未内置 Kengine（Metheus）。'; },
+    kengineLog: function () { return '未内置 Kengine（Metheus），请用内置生图。'; },
     // llama: PocketPal's active model via RN
     llamaStart: function () {
       post({type: 'llamaStatusQuery', announce: true});

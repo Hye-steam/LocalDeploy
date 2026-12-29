@@ -1,5 +1,5 @@
 // 内置生图后端（v0.5.0）：APP 内 MNN 引擎直接跑 SD1.5 MNN 模型，
-// 不依赖外部 Local Dream App。经 Native.sdGenerate 桥到原生 SdMnnEngine。
+// 经 Native.sdGenerate 桥到原生 SdMnnEngine，APP 内直接生图。
 (function () {
   const NS = window.NS;
   const pending = {};

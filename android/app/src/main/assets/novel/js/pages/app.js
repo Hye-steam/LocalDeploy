@@ -293,7 +293,7 @@
       return { kind: 'remote', label: '云端生图', running: ready, detail: rc };
     }
     const ls = NS.engine.status();
-    return { kind: 'local_dream', label: 'Local Dream', running: !!ls.running, detail: ls };
+    return { kind: 'local_dream', label: '内置生图', running: !!ls.running, detail: ls };
   }
 
   function renderStatusPill() {
@@ -591,7 +591,7 @@
       '<div class="h2">模块</div><div class="grouped-list">' +
       card('navChat', '💬', 'AI 聊天', '本地模型对话 · 角色 Pals') +
       card('navNovel', '📚', '小说创作', books.length + ' 本书 · 角色卡 / 世界书 / 伏笔 / AI 续写') +
-      card('navImage', '🎨', '本地生图', 'Local Dream · Anima Turbo 等底模') +
+      card('navImage', '🎨', '本地生图', '内置引擎 · SD1.5 MNN 等底模') +
       card('navModels', '⚡', '模型管理', '文本模型 / 生图底模 / LoRA 下载与加载') +
       card('navSettings', '⚙️', '设置', '续写参数 / 引擎与权限') +
       '</div>';
@@ -833,7 +833,7 @@
   function renderAbout() {
     setTopTitle('关于');
     $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.3.0</div>' +
-      '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎基于 Local Dream（xororz，CC BY-NC 4.0，非商业使用）</div></div></div>';
+      '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎为内置 SdMnn（MNN，Apache-2.0）</div></div></div>';
   }
   function renderShelf() {
     setTopTitle(renderBrandTitle(activeThemeId(), false), true);
@@ -2679,7 +2679,7 @@
     }
   }
 
-  // ============================================================ 引擎页（双引擎：Local Dream + Kengine）
+  // ============================================================ 引擎页（内置生图 + Kengine）
 
   const KENGINE_MODEL_GROUPS = [
     {
@@ -3060,7 +3060,7 @@
 
 
   // ---- 全部自动识别：下载后自动扫描/挂载/选中/启动，不用手动选 ----
-  // Local Dream (MNN CPU/GPU) 真能跑的是 SD1.5 MNN 包（xororz/sd-mnn，
+  // 内置引擎 (MNN CPU/GPU) 真能跑的是 SD1.5 MNN 包（xororz/sd-mnn，
   // 官方预转换，zip 内为 MNN 文件夹）；safetensors 是 Kengine/云端格式，
   // 天玑等非骁龙本机跑不了，必须明确提示而不是假装就绪。
   const MNN_SD15_MODELS = [
@@ -3398,9 +3398,9 @@
     return { tier, ramGB };
   }
   const IMAGE_TIER_REC = {
-    low: { label: '低配', engine: 'Local Dream · SD 1.5 CPU', base: 'SD 1.5', model: 'SD 1.5 轻量底模', size: '512×512', why: '内存小先保证能出图，512 分辨率最稳；想要更好画质可用云端 API。' },
-    mid: { label: '中配', engine: 'Local Dream · SDXL MNN', base: 'SDXL', model: 'SDXL / Anima Turbo', size: '768×768', why: '中配跑 SDXL MNN 或 Anima Turbo 速度画质均衡。' },
-    high: { label: '高配', engine: 'Local Dream · SDXL NPU / Kengine', base: 'Anima', model: 'Anima / FLUX.2 Klein 4B', size: '1024×1024', why: '高配可上 Anima 二次元主力底座或 FLUX.2 Klein 写实底座。' },
+    low: { label: '低配', engine: '内置生图 · SD 1.5 CPU', base: 'SD 1.5', model: 'SD 1.5 轻量底模', size: '512×512', why: '内存小先保证能出图，512 分辨率最稳；想要更好画质可用云端 API。' },
+    mid: { label: '中配', engine: '内置生图 · SDXL MNN', base: 'SDXL', model: 'SDXL / Anima Turbo', size: '768×768', why: '中配跑 SDXL MNN 或 Anima Turbo 速度画质均衡。' },
+    high: { label: '高配', engine: '内置生图 · SDXL / Kengine', base: 'Anima', model: 'Anima / FLUX.2 Klein 4B', size: '1024×1024', why: '高配可上 Anima 二次元主力底座或 FLUX.2 Klein 写实底座。' },
     flagship: { label: '旗舰', engine: 'Kengine · NPU', base: 'Anima', model: 'Anima Aesthetic / MOSS-Image / FLUX.2 Klein 4B', size: '1024×1024+', why: '旗舰内存充足，Anima 高画质版、MOSS-Image 中文渲染都可跑满。' },
   };
   // 芯片识别：Kengine 依赖骁龙 Hexagon NPU，天玑/麒麟/Exynos 等用不了，
@@ -3429,14 +3429,14 @@
     const chip = chipInfo();
     rec.chip = chip;
     if (!chip.isSnapdragon) {
-      // 非骁龙：去掉 Kengine，改推本机真能跑的 Local Dream MNN/CPU 或云端
+      // 非骁龙：去掉 Kengine，改推本机真能跑的内置 MNN/CPU 或云端
       if (info.tier === 'flagship' || info.tier === 'high') {
-        rec.engine = 'Local Dream · SD1.5 MNN';
+        rec.engine = '内置生图 · SD1.5 MNN';
         rec.model = 'Anything V5.0 / Absolute Reality（SD1.5 MNN）';
         rec.size = '512×512';
         rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了，Anima/MOSS 的 safetensors 本机也跑不了；推荐 SD1.5 MNN 本地出图（下方一键下载），或云端 API 跑 Anima / MOSS-Image 满血。';
       } else if (info.tier === 'mid') {
-        rec.engine = 'Local Dream · SD1.5 MNN';
+        rec.engine = '内置生图 · SD1.5 MNN';
         rec.model = 'Anything V5.0（SD1.5 MNN）';
         rec.size = '512×512';
         rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了；中配跑 SD1.5 MNN 速度画质均衡（下方一键下载）。';
@@ -3642,7 +3642,7 @@
           NS.toast('下载完成：' + safeName);
           const scan = autoDetectAll(settings(), true);
           if (/\.gguf$/i.test(safeName)) NS.toast('文本模型已自动选中：' + safeName);
-          else if (/\.zip$/i.test(safeName) && scan.runnable.length) NS.toast('生图模型已自动识别并选中，可启动 Local Dream');
+          else if (/\.zip$/i.test(safeName) && scan.runnable.length) NS.toast('生图模型已自动识别并选中，可直接生图');
           else if (/\.(safetensors|ckpt|pt)$/i.test(safeName) && !chipInfo().isSnapdragon) NS.toast('注意：safetensors 本机跑不了（需骁龙 Kengine 或云端），天玑请下 SD1.5 MNN');
         }
         if (S.view === 'engine') renderEngine();
@@ -4527,7 +4527,7 @@
     const chip = chipInfo();
     let backendKind = (st.engine && st.engine.backend) || 'local_dream';
     if (backendKind === 'kengine' && !chip.isSnapdragon) {
-      // 非骁龙没有 Hexagon NPU，Kengine 用不了：自动切回 Local Dream
+      // 非骁龙没有 Hexagon NPU，Kengine 用不了：自动切回内置生图
       backendKind = 'local_dream';
       st.engine = st.engine || {};
       st.engine.backend = 'local_dream';
@@ -4712,7 +4712,7 @@
     html += '<div class="card" style="display:flex;align-items:center;gap:10px">' +
       '<span class="status-dot ' + (status.running ? 'green' : 'red') + '"></span>' +
       '<div style="flex:1"><div style="font-weight:600">' + (status.running ? '内置生图引擎就绪' : '内置生图引擎') + '</div>' +
-      '<div class="sub">' + (status.running ? '端口 ' + status.port + ' · ' + esc(status.type) + ' · 闲置 10 分钟自动卸载' : 'APP 内直接生图，不用装外部软件 · SD1.5 MNN') + '</div></div></div>';
+      '<div class="sub">' + (status.running ? 'APP 内直接生图 · ' + esc(status.type || 'sd15') + ' · 不用装外部软件' : 'APP 内直接生图，不用装外部软件 · SD1.5 MNN') + '</div></div></div>';
 
     html += '<div class="h2">本地模型文件夹（自动识别）</div><div class="muted" style="margin:-4px 0 10px">下载的 MNN 模型会自动解压、自动识别、自动选中，不用手动放文件夹。</div>';
     if (!models.length && !scan.runnable.length) html += '<div class="card muted">还没找到可跑的 MNN 模型，点上方「一键下载」即可，下载完自动就绪。</div>';
@@ -4890,7 +4890,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.3.0 · 书库：' + esc(NS.paths.root) + '<br>生图引擎基于 <span style="color:var(--acc)" data-act="openLd">Local Dream</span>（xororz，CC BY-NC 4.0，非商业使用）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.3.0 · 书库：' + esc(NS.paths.root) + '<br>生图引擎为内置 <span style="color:var(--acc)" data-act="openLd">SdMnn</span>（MNN，Apache-2.0）。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -5017,7 +5017,7 @@
         st.engine.backend = 'local_dream';
         try { NS.store.saveSettings(st); } catch (e) {}
         closeOverlay(); setView('engine');
-        NS.toast('本机芯片无骁龙 Hexagon NPU，Kengine 用不了，已切 Local Dream');
+        NS.toast('本机芯片无骁龙 Hexagon NPU，Kengine 用不了，已切内置生图');
         return;
       }
       if ((st.engine && st.engine.backend) === 'kengine') {
@@ -5036,7 +5036,7 @@
         NS.toast(scan.mismatch.length ? '已下载的是 safetensors 本机跑不了，请一键下载 SD1.5 MNN' : '还没可跑的生图模型，请一键下载 SD1.5 MNN');
         return;
       }
-      NS.toast('正在启动 Local Dream…');
+      NS.toast('正在加载内置生图…');
       const ok = NS.engine.start(st.engine.model, st.engine.type || 'sdxl', st.engine.port || 0, !!st.engine.lowram);
       if (!ok) NS.toast('启动失败，请到引擎页看日志');
       setTimeout(() => { closeOverlay(); renderStatusPill(); }, 800);
@@ -5751,14 +5751,14 @@
     switchImgBackend: (el) => {
       const raw = el.getAttribute('data-kind');
       if (raw === 'kengine' && !chipInfo().isSnapdragon) {
-        NS.toast('本机芯片无骁龙 Hexagon NPU，Kengine 用不了，已推荐 Local Dream');
+        NS.toast('本机芯片无骁龙 Hexagon NPU，Kengine 用不了，已推荐内置生图');
         return;
       }
       const kind = (raw === 'kengine' || raw === 'remote') ? raw : 'local_dream';
       S.settings.engine.backend = kind;
       NS.store.saveSettings(S.settings);
       render();
-      const label = kind === 'kengine' ? 'Kengine (Metheus)' : (kind === 'remote' ? '云端生图 API' : 'Local Dream');
+      const label = kind === 'kengine' ? 'Kengine (Metheus)' : (kind === 'remote' ? '云端生图 API' : '内置生图');
       NS.toast('当前生图引擎：' + label);
     },
     pickKengineDir: async () => {
@@ -6235,7 +6235,7 @@
       const scan = scanAutoModels();
       if (scan.runnable.some((x) => x.name.toLowerCase() === file.replace(/\.zip$/i, '').toLowerCase())) {
         autoDetectAll(settings(), true);
-        NS.toast('该模型已就绪，已自动选中，正在启动 Local Dream…');
+        NS.toast('该模型已就绪，已自动选中，正在加载内置生图…');
         const st = settings();
         NS.engine.start(st.engine.model, st.engine.type || 'sd15cpu', st.engine.port || 0, !!st.engine.lowram);
         setTimeout(() => render(), 800);
@@ -6696,7 +6696,7 @@
         render();
         return;
       }
-      NS.toast('正在启动 Local Dream…');
+      NS.toast('正在加载内置生图…');
       const ok = NS.engine.start(model, type, st.engine.port || 0, lowram);
       if (!ok) NS.toast('启动失败，看日志');
       setTimeout(() => render(), 800);
@@ -6715,7 +6715,7 @@
       render();
     },
     saveSettings: () => saveSettingsView(),
-    openLd: () => NS.openUrl('https://github.com/xororz/local-dream'),
+    openLd: () => NS.openUrl('https://github.com/alibaba/MNN'),
 
     closeOverlayBtn: () => closeOverlay(),
     resetDailyWords: () => {

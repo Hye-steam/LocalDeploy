@@ -141,10 +141,10 @@
     },
   };
 
-  // ---------------- 双引擎：Local Dream + Kengine (Metheus) ----------------
+  // ---------------- 双引擎：内置生图 SdMnn + Kengine (Metheus) ----------------
 
   NS.engine = {
-    start(modelDir, type, port, lowram) { return Native.engineStart(modelDir, type, port || 8081, !!lowram); },
+    start(modelDir, type, port, lowram) { return Native.engineStart(modelDir, type, port || 0, !!lowram); },
     stop() { Native.engineStop(); },
     status() { try { return JSON.parse(Native.engineStatus() || '{}'); } catch (e) { return { running: false }; } },
     log() { return Native.engineLog() || ''; },

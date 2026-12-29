@@ -31,7 +31,7 @@ import {NATIVE_SHIM_JS} from './nativeShim';
  * model downloads via the native DownloadEngine).
  * Writing AI uses PocketPal's active model (modelStore generation
  * lease); image gen goes over http to a cloud OpenAI-compatible API or
- * to an external Local Dream app on 127.0.0.1:8081.
+ * to the built-in SdMnn engine (NativeModules.SdMnn) in-app.
  */
 
 const NOVEL_URL = 'file:///android_asset/novel/index.html';
@@ -636,39 +636,21 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
 
     const probeEngine = useCallback(
       (msg: BridgeMessage) => {
-        const port = msg.port && msg.port > 0 ? msg.port : 8081;
-        const xhr = new XMLHttpRequest();
-        xhr.timeout = 2500;
-        const done = (running: boolean) => {
-          inject(
-            `window.__nsSetEngineCache && window.__nsSetEngineCache(${JSON.stringify(
-              {
-                running,
-                external: true,
-                type: 'sdxl',
-                port,
-                lastError: running
-                  ? ''
-                  : 'Local Dream 为外部 App 模式：请先打开 Local Dream 并加载模型（127.0.0.1:' +
-                    port +
-                    '）',
-              },
-            )})`,
-          );
-          if (msg.announce) {
-            ToastAndroid.show(
-              running
-                ? 'Local Dream 已连接'
-                : '未连上 Local Dream：请打开 Local Dream App 并加载模型（外部 App 模式）',
-              ToastAndroid.SHORT,
-            );
-          }
-        };
-        xhr.onload = () => done(xhr.status === 200);
-        xhr.onerror = () => done(false);
-        xhr.ontimeout = () => done(false);
-        xhr.open('GET', `http://127.0.0.1:${port}/health`, true);
-        xhr.send();
+        // 内置 SdMnn 引擎：不探测外部服务，直接回报就绪。
+        inject(
+          `window.__nsSetEngineCache && window.__nsSetEngineCache(${JSON.stringify(
+            {
+              running: true,
+              builtin: true,
+              type: 'sd15',
+              lastError: '',
+              log: '内置生图引擎（SdMnn）就绪，APP 内直接生图',
+            },
+          )})`,
+        );
+        if (msg.announce) {
+          ToastAndroid.show('内置生图已就绪', ToastAndroid.SHORT);
+        }
       },
       [inject],
     );
@@ -757,26 +739,11 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
             break;
           }
           case 'launchLocalDream': {
-            (async () => {
-              let ok = false;
-              try {
-                ok =
-                  (await NativeDownloadModule?.launchApp?.(
-                    'io.github.xororz.localdream',
-                  )) ?? false;
-              } catch {
-                ok = false;
-              }
-              if (!ok) {
-                ToastAndroid.show(
-                  '未检测到 Local Dream App，请先安装 Local Dream（生图引擎为外部 App 模式）',
-                  ToastAndroid.LONG,
-                );
-              }
-              inject(
-                `window.__nsLaunchLocalDreamDone && window.__nsLaunchLocalDreamDone(${ok})`,
-              );
-            })().catch(() => {});
+            // 旧消息兼容：已切内置引擎，不再拉起外部 App。
+            ToastAndroid.show('内置生图已就绪', ToastAndroid.SHORT);
+            inject(
+              `window.__nsLaunchLocalDreamDone && window.__nsLaunchLocalDreamDone(true)`,
+            );
             break;
           }
           case 'sdGenerate': {

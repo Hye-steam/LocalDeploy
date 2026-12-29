@@ -15,7 +15,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/unpack
-          tar -tzf localdeploy-v050-fix.tar.gz | head -n 100
+          tar -tzf localdeploy-v050-fix.tar.gz > /tmp/list.txt
+          head -n 100 /tmp/list.txt
           tar -xzf localdeploy-v050-fix.tar.gz -C /tmp/unpack
           SRC=/tmp/unpack
           if [ ! -f "$SRC/package.json" ]; then

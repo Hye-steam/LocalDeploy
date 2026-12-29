@@ -1,0 +1,39 @@
+name: tmp-unpack-v050
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: pocketpal-base
+          fetch-depth: 0
+      - name: Unpack and commit
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/unpack
+          tar -tzf localdeploy-v050-fix.tar.gz | head -n 100
+          tar -xzf localdeploy-v050-fix.tar.gz -C /tmp/unpack
+          SRC=/tmp/unpack
+          if [ ! -f "$SRC/package.json" ]; then
+            count=$(find "$SRC" -mindepth 1 -maxdepth 1 | wc -l)
+            if [ "$count" -eq 1 ]; then
+              only=$(find "$SRC" -mindepth 1 -maxdepth 1 -type d)
+              if [ -n "$only" ] && [ -f "$only/package.json" ]; then SRC="$only"; fi
+            fi
+          fi
+          echo "SRC=$SRC"
+          ls -la "$SRC"
+          rm -rf "$SRC/.github/workflows" "$SRC/.git"
+          rm -f "$SRC/localdeploy-v050-fix.tar.gz"
+          cp -a "$SRC"/. ./
+          rm -f localdeploy-v050-fix.tar.gz
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "fix: builtin image bridge"
+          git push origin HEAD:pocketpal-base

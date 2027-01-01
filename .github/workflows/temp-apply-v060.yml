@@ -21,7 +21,6 @@ jobs:
           cp -a .github/workflows /tmp/workflows-backup
           rm -f /tmp/workflows-backup/temp-apply-v060.yml
           mkdir -p /tmp/pkg
-          tar -tzf localdeploy-v060-fix-workbench.tar.gz | head -n 100
           tar -xzf localdeploy-v060-fix-workbench.tar.gz -C /tmp/pkg
           shopt -s dotglob nullglob
           entries=(/tmp/pkg/*)

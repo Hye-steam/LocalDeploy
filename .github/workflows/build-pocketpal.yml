@@ -1,4 +1,4 @@
-name: Build LocalDeploy v0.5.0
+name: Build LocalDeploy v0.6.0
 on:
   workflow_dispatch:
 jobs:
@@ -34,8 +34,8 @@ jobs:
           grep -q '"name": "PocketPal"' app.json
           grep -q '"displayName": "LocalDeploy"' app.json
           grep -q 'applicationId "app.localdeploy"' android/app/build.gradle
-          grep -q 'versionName "0.5.0"' android/app/build.gradle
-          grep -q 'versionCode 5' android/app/build.gradle
+          grep -q 'versionName "0.6.0"' android/app/build.gradle
+          grep -q 'versionCode 6' android/app/build.gradle
           grep -q 'abiFilters "arm64-v8a"' android/app/build.gradle
       - name: Create dummy google-services.json
         run: |
@@ -118,5 +118,5 @@ jobs:
         run: df -h; free -m; ls -lh android/app/build/outputs/apk/prod/release/ || true
       - uses: actions/upload-artifact@v4
         with:
-          name: LocalDeploy-v0.5.0
+          name: LocalDeploy-v0.6.0
           path: android/app/build/outputs/apk/prod/release/*.apk

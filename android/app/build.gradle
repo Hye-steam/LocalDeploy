@@ -348,6 +348,55 @@ tasks.register("fetchSdCpp") {
                  "--recursive", "https://github.com/sepiablue-ai/stable-diffusion.cpp",
                  src.absolutePath])
         }
+        // anima-lowmem-8 includes ggml fast-engine headers (AVX-512 only,
+        // from anima-cpu fast_ggml.patch) that the pinned ggml submodule
+        // does not contain. On arm64 the fast engine is unavailable and
+        // conv/dit registration no-ops via proc-address lookup, so supply
+        // the plain C API headers only; do not apply the x86 patch.
+        def fastDir = new File(src, "ggml/src/ggml-cpu/fast")
+        fastDir.mkdirs()
+        def convH = new File(fastDir, "conv-block.h")
+        if (!convH.exists()) convH.text = '''#pragma once
+#include "ggml.h"
+#include "ggml-backend.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define SD_CONV_BLOCK_API "sd_conv_block_v1"
+struct sd_conv_args { const struct ggml_tensor *x, *more; int64_t zeros; const struct ggml_tensor *kernel; int stride; const struct ggml_tensor *bias, *skip; bool relu; struct ggml_tensor *out; };
+struct sd_conv_block_api { bool (*available)(void); bool (*supports)(const struct sd_conv_args *); size_t (*workspace_size)(const struct sd_conv_args *); enum ggml_status (*run)(ggml_backend_t, const struct sd_conv_args *, void *); };
+const struct sd_conv_block_api *sd_conv_block_get_api(void);
+#ifdef __cplusplus
+}
+#endif
+'''
+        def ditH = new File(fastDir, "dit-block.h")
+        if (!ditH.exists()) ditH.text = '''#pragma once
+#include "ggml.h"
+#include "ggml-backend.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define SD_DIT_BLOCK_API "sd_dit_block_v1"
+#define SD_DIT_MAX_LORA 8
+#define SD_DIT_MAX_REFS 8
+enum sd_dit_kind { SD_DIT_SELF_ATTENTION, SD_DIT_CROSS_ATTENTION, SD_DIT_FEED_FORWARD };
+struct sd_dit_lora { const struct ggml_tensor *down, *up; float scale; };
+struct sd_dit_linear { const struct ggml_tensor *w; int n_lora; struct sd_dit_lora lora[SD_DIT_MAX_LORA]; };
+struct sd_dit_reference { const struct ggml_tensor *k, *v, *rope; };
+struct sd_dit_args { enum sd_dit_kind kind; const struct ggml_tensor *x, *scale, *shift, *gate; float norm_eps; struct ggml_tensor *out; struct sd_dit_linear q, k, v, o; const struct ggml_tensor *q_norm, *k_norm; float q_eps, k_eps; int heads; float attn_scale; const struct ggml_tensor *rope; int32_t rope_interleaved; int n_refs; struct sd_dit_reference refs[SD_DIT_MAX_REFS]; const struct ggml_tensor *context, *sinks; struct sd_dit_linear ff_in, ff_out; };
+struct sd_dit_block_api { bool (*supports)(const struct sd_dit_args *); size_t (*workspace_size)(const struct sd_dit_args *); enum ggml_status (*run)(ggml_backend_t, const struct sd_dit_args *, void *); };
+const struct sd_dit_block_api *sd_dit_block_get_api(void);
+#ifdef __cplusplus
+}
+#endif
+'''
         def build = new File(sdCppDir, "build")
         def toolchain = new File(android.ndkDirectory, "build/cmake/android.toolchain.cmake")
         run(["cmake", "-S", src.absolutePath, "-B", build.absolutePath,

@@ -8,6 +8,7 @@ import kotlin.concurrent.thread
 class SdMnnModule(reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
   override fun getName() = "SdMnn"
+  @Volatile private var running = false
 
   @ReactMethod
   fun generate(
@@ -15,6 +16,8 @@ class SdMnnModule(reactContext: ReactApplicationContext) :
     width: Int, height: Int, steps: Int, cfg: Double, seed: Double,
     promise: Promise,
   ) {
+    if (running) { promise.reject("SD_MNN", "已有一张图在生成，请等它完成"); return }
+    running = true
     thread {
       try {
         val b64 = SdMnnEngine.generate(
@@ -33,7 +36,7 @@ class SdMnnModule(reactContext: ReactApplicationContext) :
         promise.resolve(b64)
       } catch (e: Throwable) {
         promise.reject("SD_MNN", e.message ?: "内置生图失败")
-      }
+      } finally { running = false }
     }
   }
 

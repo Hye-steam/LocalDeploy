@@ -157,8 +157,8 @@ function llamaStatus() {
   };
 }
 
-export const NovelScreen: React.FC<{navigation?: any}> = observer(
-  ({navigation}) => {
+export const NovelScreen: React.FC<{navigation?: any; route?: any}> =
+  observer(({navigation, route}) => {
     const webViewRef = useRef<WebView>(null);
     const xhrsRef = useRef(new Map<string, XMLHttpRequest>());
     const downloadsRef = useRef(new Map<string, NovelDownloadJob>());
@@ -180,6 +180,34 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
         `window.__nsSetLlamaCache && window.__nsSetLlamaCache(${JSON.stringify(llamaStatus())})`,
       );
     }, [inject]);
+
+    // Sidebar deep link: 小说 -> shelf, 生图 -> workbench. The drawer passes
+    // {initialView, initialViewTs}; each tap carries a fresh timestamp so
+    // re-tapping the same item re-applies the view, while plain focus
+    // changes (coming back from another screen) leave the web view as-is.
+    const webLoadedRef = useRef(false);
+    const appliedInitialViewTsRef = useRef(0);
+    const initialView = route?.params?.initialView as string | undefined;
+    const initialViewTs = Number(route?.params?.initialViewTs) || 0;
+    const applyInitialView = useCallback(() => {
+      if (!webLoadedRef.current || !initialViewTs) {
+        return;
+      }
+      if (appliedInitialViewTsRef.current === initialViewTs) {
+        return;
+      }
+      const view =
+        initialView === 'workbench' ? 'workbench' : 'shelf';
+      appliedInitialViewTsRef.current = initialViewTs;
+      inject(
+        `window.NS && NS.app && NS.app.setView(${JSON.stringify(view)})`,
+      );
+    }, [inject, initialView, initialViewTs]);
+    useEffect(() => {
+      if (isFocused) {
+        applyInitialView();
+      }
+    }, [isFocused, applyInitialView]);
 
     // Keep the web side's synchronous llamaStatus() cache fresh when the
     // user loads/unloads a model on the Models page and comes back.
@@ -875,8 +903,10 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
           originWhitelist={['file://*', 'about:blank']}
           injectedJavaScriptBeforeContentLoaded={injectedBeforeRef.current}
           onLoadEnd={() => {
+            webLoadedRef.current = true;
             pushLlamaStatus();
             refreshLocalModels().catch(() => {});
+            applyInitialView();
           }}
           onMessage={onMessage}
           onShouldStartLoadWithRequest={request => {
@@ -894,8 +924,7 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
         />
       </View>
     );
-  },
-);
+  });
 
 const styles = StyleSheet.create({
   root: {flex: 1},

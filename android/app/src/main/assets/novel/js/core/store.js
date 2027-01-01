@@ -95,7 +95,7 @@
   // ---------------- 书 ----------------
 
   function listBooks() {
-    const skip = new Set(['模型', 'models']);
+    const skip = new Set(['模型', 'models', '生图工作台']);
     return NS.fs.list(root())
       .filter((e) => e.isDir && !skip.has(e.name))
       .map((e) => {

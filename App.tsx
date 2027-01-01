@@ -192,7 +192,7 @@ const App = observer(() => {
                             getComponent={getNovelScreen}
                             options={{
                               headerStyle: styles.headerWithoutDivider,
-                              title: '小说',
+                              title: '小说·生图',
                               lazy: true,
                             }}
                           />

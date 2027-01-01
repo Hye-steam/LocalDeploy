@@ -595,7 +595,7 @@
       '<div class="h2">模块</div><div class="grouped-list">' +
       card('navChat', '💬', 'AI 聊天', '本地模型对话 · 角色 Pals') +
       card('navNovel', '📚', '小说创作', books.length + ' 本书 · 角色卡 / 世界书 / 伏笔 / AI 续写') +
-      card('navImage', '🎨', '本地生图', '内置引擎 · SD1.5 MNN 等底模') +
+      card('navImage', '🎨', '本地生图', '生图工作台 · Anima-cpu / SD1.5 内置引擎') +
       card('navModels', '⚡', '模型管理', '文本模型 / 生图底模 / LoRA 下载与加载') +
       card('navSettings', '⚙️', '设置', '续写参数 / 引擎与权限') +
       '</div>';
@@ -2103,10 +2103,13 @@
     const steps = Math.max(1, Number(opts && opts.steps) || 8);
     const cfg = Number(opts && opts.cfg) || 1.0;
     const effSteps = steps * (cfg > 1.05 ? 2 : 1);
-    let msPerStep = 2600;
+    // Anima-cpu runs minutes on phone CPU; the old 2.6s/step estimate
+    // (Kengine NPU) made the bar hit 70%+ during model loading.
+    const isAnima = /anima/i.test(String((opts && opts.backendName) || ''));
+    let msPerStep = isAnima ? 22000 : 2600;
     try {
-      const saved = Number(localStorage.getItem('ns_keng_ms_per_step'));
-      if (saved >= 400 && saved <= 40000) msPerStep = saved;
+      const saved = Number(localStorage.getItem(isAnima ? 'ns_anima_ms_per_step' : 'ns_keng_ms_per_step'));
+      if (saved >= 400 && saved <= 120000) msPerStep = saved;
     } catch (_) {}
     const estTotalMs = Math.max(8000, effSteps * msPerStep + 5000);
     const t0 = Date.now();
@@ -2167,7 +2170,7 @@
         const rem = Math.round((estTotalMs - elapsedMs) / 1000);
         if (rem > 1) etaSec = rem;
       }
-      const stageText = hint.stage || (elapsedSec < 4 ? '初始化 / 文本编码' : (pct >= 88 ? 'VAE 图像解码收尾' : 'NPU 推理采样中'));
+      const stageText = hint.stage || (elapsedSec < 4 ? '初始化 / 文本编码' : (pct >= 88 ? 'VAE 图像解码收尾' : (isAnima ? 'Anima CPU 采样中（较慢，请耐心等）' : 'NPU 推理采样中')));
       const etaText = etaSec > 0 ? ('预计还剩 ~' + fmtGenSecs(etaSec)) : '正在解码 / 收尾…';
       if (opts && typeof opts.onTick === 'function') {
         opts.onTick({ elapsedSec, pct, stageText, etaText, text: stageText + ' · 已用 ' + fmtGenSecs(elapsedSec) + ' · ' + etaText });
@@ -2183,8 +2186,8 @@
         clearInterval(timer);
         if (ok) {
           const totalMs = Math.max(2000, Date.now() - t0);
-          const measured = Math.max(400, Math.min(40000, Math.round(Math.max(1000, totalMs - 4000) / effSteps)));
-          try { localStorage.setItem('ns_keng_ms_per_step', String(Math.round(msPerStep * 0.4 + measured * 0.6))); } catch (_) {}
+          const measured = Math.max(400, Math.min(120000, Math.round(Math.max(1000, totalMs - 4000) / effSteps)));
+          try { localStorage.setItem(isAnima ? 'ns_anima_ms_per_step' : 'ns_keng_ms_per_step', String(Math.round(msPerStep * 0.4 + measured * 0.6))); } catch (_) {}
         }
       },
     };
@@ -2475,13 +2478,104 @@
     });
   }
 
+  // ============================================================ 共用生图管线（章节配图 + 生图工作台共用一套）
+  const GEN_RATIO_SIZE = {
+    '1:1': [512, 512], '3:4': [512, 768], '4:3': [768, 512],
+    '9:16': [416, 736], '16:9': [736, 416],
+  };
+
+  function friendlyGenError(e) {
+    if (e && e.aborted) return '已取消生图';
+    const msg = String((e && e.message) || e || '未知错误');
+    if (/未就绪|还没|先.*下载|未下载|下齐/.test(msg)) return msg;
+    if (/cancel|abort/i.test(msg)) return '已取消生图';
+    return '生成失败：' + msg;
+  }
+
+  function genProgressHtml() {
+    return '<div class="gen-prog-box">' +
+      '<div class="gen-prog-head"><span id="genProgStage">正在准备引擎…</span><span id="genProgPct">6%</span></div>' +
+      '<div class="gen-prog-sub" id="genProgSub">已用 0s · 正在估算剩余时间…</div>' +
+      '<div class="gen-prog-track"><div class="gen-prog-fill" id="genProgFill"></div></div>' +
+      '<button class="btn ghost sm" data-act="animaCancelGen" style="margin-top:8px">取消生图</button>' +
+    '</div>';
+  }
+
+  // opts: { scenePrompt, characters:[{name,tags}], framing, suffix, neg,
+  //         ratio, steps, cfg, seed, refImagesB64 }
+  // 进度写入页面上的 genProg* 元素（配图面板与工作台共用同一组 id，
+  // 两处不会同时可见）；取消走 animaCancelGen + S._directGenCancelled。
+  async function runImageGeneration(opts) {
+    const backend = NS.imageGen.create(S.settings);
+    const st = await backend.status();
+    if (st.state !== 'ready') {
+      throw new Error('生图引擎未就绪：' + (st.message || '请先一键下载生图模型，下完自动识别'));
+    }
+    const built = await NS.promptCompressor.build({
+      scenePrompt: opts.scenePrompt || '',
+      characters: opts.characters || [],
+      framing: opts.framing || '',
+      countTokens: async (text) => (await backend.countTokens(text)).count,
+    });
+    const ratio = opts.ratio || '3:4';
+    const size = GEN_RATIO_SIZE[ratio] || GEN_RATIO_SIZE['3:4'];
+    const finalPrompt = opts.suffix && opts.suffix.trim()
+      ? (built.prompt + ', ' + opts.suffix.trim())
+      : built.prompt;
+    const refImagesB64 = opts.refImagesB64 || [];
+    const req = {
+      prompt: finalPrompt,
+      negativePrompt: opts.neg || '',
+      aspectRatio: ratio,
+      width: size[0],
+      height: size[1],
+      steps: opts.steps,
+      cfg: opts.cfg,
+      scheduler: S.settings.sd && S.settings.sd.scheduler,
+      seed: opts.seed,
+      referenceImageB64: refImagesB64[0] || undefined,
+      referenceImagesB64: refImagesB64.length ? refImagesB64 : undefined,
+      denoiseStrength: S.settings.sd && S.settings.sd.denoise,
+    };
+    S._directGenCancelled = false;
+    NS.setKeepScreenOn(true);
+    const tracker = createGenProgressTracker({
+      steps: req.steps,
+      cfg: req.cfg,
+      backendName: backend.name || '',
+      onTick: (info) => {
+        const stEl = $('genProgStage'); if (stEl) stEl.textContent = info.stageText;
+        const pctEl = $('genProgPct'); if (pctEl) pctEl.textContent = info.pct + '%';
+        const subEl = $('genProgSub'); if (subEl) subEl.textContent = '已用 ' + fmtGenSecs(info.elapsedSec) + ' · ' + info.etaText;
+        const fillEl = $('genProgFill'); if (fillEl) fillEl.style.width = info.pct + '%';
+      },
+    });
+    S._directGenTracker = tracker;
+    try {
+      const res = await backend.generate(req);
+      if (S._directGenCancelled) {
+        const err = new Error('已取消生图'); err.aborted = true; throw err;
+      }
+      tracker.finish(true);
+      return res;
+    } catch (e) {
+      tracker.finish(false);
+      if (S._directGenCancelled && !(e && e.aborted)) {
+        const err = new Error('已取消生图'); err.aborted = true; throw err;
+      }
+      throw e;
+    } finally {
+      if (S._directGenTracker === tracker) S._directGenTracker = null;
+      NS.setKeepScreenOn(false);
+    }
+  }
+
   async function generateIll() {
     if (S._directGenRunning || S.illQueueRunning) {
       NS.toast('当前已有图片正在生成，请稍候或点「加入队列」排队');
       return;
     }
     S._directGenRunning = true;
-    if (S._directGenTracker) { try { S._directGenTracker.finish(false); } catch (_) {} S._directGenTracker = null; }
     const genBtn = $('btnGenIll');
     if (genBtn) { genBtn.disabled = true; genBtn.textContent = '生成中…'; }
     const box = $('illResult');
@@ -2489,17 +2583,8 @@
     $('btnSaveIll').disabled = true; $('btnInsertIll').disabled = true; $('btnSetRef').disabled = true;
     setBusy('✦ 正在生图…');
     try {
-      const backend = NS.imageGen.create(S.settings);
-      const st = await backend.status();
-      if (st.state !== 'ready') throw new Error('生图引擎未就绪：' + (st.message || '请到引擎页加载模型'));
       const chars = selectedCharList();
       const framing = ($('illFraming') && $('illFraming').value) || '';
-      const built = await NS.promptCompressor.build({
-        scenePrompt: $('illPrompt').value,
-        characters: chars.map((c) => ({ name: c.name, tags: c.tags })),
-        framing,
-        countTokens: async (text) => (await backend.countTokens(text)).count,
-      });
       const ratio = ($('illRatio') && $('illRatio').value) || S.settings.defaultRatio || '3:4';
       const refChars = chars.filter((c) => c.refImage).slice(0, 3);
       const refImagesB64 = [];
@@ -2511,60 +2596,309 @@
         }
       }
       const curP = snapshotIllParams();
-      const finalPrompt = curP.suffix && curP.suffix.trim()
-        ? (built.prompt + ', ' + curP.suffix.trim())
-        : built.prompt;
-      const req = {
-        prompt: finalPrompt,
-        negativePrompt: curP.neg || '',
-        aspectRatio: ratio,
+      box.innerHTML = genProgressHtml();
+      const res = await runImageGeneration({
+        scenePrompt: $('illPrompt').value,
+        characters: chars.map((c) => ({ name: c.name, tags: c.tags })),
+        framing,
+        suffix: curP.suffix || '',
+        neg: curP.neg || '',
+        ratio,
         steps: curP.steps || S.settings.sd.steps,
         cfg: curP.cfg || S.settings.sd.cfg,
-        scheduler: S.settings.sd.scheduler,
         seed: (chars.find((c) => c.seed != null) || {}).seed,
-        referenceImageB64: refImagesB64[0] || undefined,
-        referenceImagesB64: refImagesB64.length ? refImagesB64 : undefined,
-        denoiseStrength: S.settings.sd.denoise,
-      };
-      NS.setKeepScreenOn(true);
-      box.innerHTML = '<div class="gen-prog-box">' +
-        '<div class="gen-prog-head"><span id="genProgStage">正在准备引擎…</span><span id="genProgPct">6%</span></div>' +
-        '<div class="gen-prog-sub" id="genProgSub">已用 0s · 正在估算剩余时间…</div>' +
-        '<div class="gen-prog-track"><div class="gen-prog-fill" id="genProgFill"></div></div>' +
-        '<button class="btn ghost sm" data-act="animaCancelGen" style="margin-top:8px">取消生图</button>' +
-      '</div>';
-      const dTracker = createGenProgressTracker({
-        steps: req.steps,
-        cfg: req.cfg,
-        onTick: (info) => {
-          const stEl = $('genProgStage'); if (stEl) stEl.textContent = info.stageText;
-          const pctEl = $('genProgPct'); if (pctEl) pctEl.textContent = info.pct + '%';
-          const subEl = $('genProgSub'); if (subEl) subEl.textContent = '已用 ' + fmtGenSecs(info.elapsedSec) + ' · ' + info.etaText;
-          const fillEl = $('genProgFill'); if (fillEl) fillEl.style.width = info.pct + '%';
-        },
+        refImagesB64,
       });
-      S._directGenTracker = dTracker;
-      let res;
-      try {
-        res = await backend.generate(req);
-        dTracker.finish(true);
-      } catch (genErr) {
-        dTracker.finish(false);
-        throw genErr;
-      }
       S.ill.result = res;
       box.innerHTML = '<img class="preview-img" src="' + res.dataUrl + '">' +
         '<div class="muted">' + res.width + '×' + res.height + ' · ' + res.seconds + ' 秒 · seed ' + res.seed + (res.usedReference ? ' · 参考图重绘' : '') + '</div>';
       $('btnSaveIll').disabled = false; $('btnInsertIll').disabled = false; $('btnSetRef').disabled = false;
     } catch (e) {
-      box.innerHTML = '<div class="muted" style="color:var(--bad)">生成失败：' + esc(e.message || e) + '</div>';
+      box.innerHTML = '<div class="muted" style="color:var(--bad)">' + esc(friendlyGenError(e)) + '</div>';
     } finally {
       S._directGenRunning = false;
-      if (S._directGenTracker) { try { S._directGenTracker.finish(false); } catch (_) {} S._directGenTracker = null; }
       const genBtn2 = $('btnGenIll');
       if (genBtn2) { genBtn2.disabled = false; genBtn2.textContent = '生成图片'; }
-      NS.setKeepScreenOn(false);
       setBusy('');
+    }
+  }
+
+  // ============================================================ 生图工作台（一等入口，无小说/章节也能直接生图）
+  function wbState() {
+    if (!S.wb) {
+      S.wb = {
+        prompt: '', neg: '',
+        ratio: (S.settings && S.settings.defaultRatio) || '3:4',
+        result: null, savedPath: '', error: '',
+      };
+    }
+    return S.wb;
+  }
+
+  function wbSaveDir() {
+    return S.book
+      ? NS.fs.join(NS.store.galleryDir(S.book), '插图')
+      : NS.fs.join(NS.paths.root, '生图工作台');
+  }
+
+  function wbDlProgressHtml(dl, textId, fillId) {
+    if (!dl) return '';
+    if (dl.status === 'downloading') {
+      const pct = dl.total > 0 ? Math.min(100, Math.round(dl.done * 100 / dl.total)) : 0;
+      return '<div style="margin-top:8px;font-size:12px" id="' + textId + '">下载中 ' +
+        esc(dl.name || '') + (dl.count > 1 ? '（' + (dl.idx + 1) + '/' + dl.count + '）' : '') +
+        ' ' + esc(fmtBytes(dl.done)) +
+        (dl.total > 0 ? ' / ' + esc(fmtBytes(dl.total)) + ' (' + pct + '%)' : '') +
+        (dl.speedMB > 0 ? ' · ' + dl.speedMB.toFixed(2) + ' MB/s' : '') + '</div>' +
+        '<div class="gen-prog-track" style="margin-top:6px"><div class="gen-prog-fill" id="' + fillId + '" style="width:' + pct + '%"></div></div>';
+    }
+    if (dl.status === 'error') {
+      return '<div class="muted" style="margin-top:8px;color:var(--bad)">下载失败：' +
+        esc(dl.error || '') + '，再点一键下载可断点续传。</div>';
+    }
+    return '';
+  }
+
+  function renderWorkbench() {
+    setTopTitle('🎨 生图工作台');
+    const wb = wbState();
+    // 进来先自动识别一遍：模型下齐/解压完不用手动选，状态以实测为准
+    const scan = autoDetectAll(settings(), false);
+    const st = settings();
+    const eng = st.engine || {};
+    const kind = eng.backend || 'local_dream';
+    const aw = scan.anima || scanAnimaWinky();
+    const animaTotal = ANIMA_FILES.reduce((a, f) => a + f.size, 0);
+    const sdReady = scan.runnable.length > 0;
+    const sdName = eng.model ? NS.fs.baseName(eng.model)
+      : (scan.runnable[0] ? scan.runnable[0].name : '');
+    const winkyReady = !!(aw.winky.fast || aw.winky.detailed);
+    const animaDlBusy = !!(S.animaDl && S.animaDl.status === 'downloading');
+    const winkyDlBusy = !!(S.winkyDl && S.winkyDl.status === 'downloading');
+    const hubDlBusy = !!(S.hubDl && S.hubDl.status === 'downloading');
+    const genBusy = !!S._directGenRunning;
+    const kindLabel = kind === 'anima' ? 'Anima-cpu'
+      : kind === 'remote' ? '云端 API'
+      : kind === 'kengine' ? 'Kengine' : 'SD1.5 内置';
+
+    const row = (title, sub, right) =>
+      '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)">' +
+        '<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600">' + title + '</div>' +
+        '<div class="muted" style="font-size:11.5px">' + sub + '</div></div>' + right + '</div>';
+
+    let html = '<div class="h2">引擎状态 · 当前：' + esc(kindLabel) + '</div><div class="card" style="padding-top:4px;padding-bottom:4px">';
+
+    // Anima-cpu
+    html += row(
+      '🌸 Anima-cpu（天玑主力）',
+      aw.animaReady
+        ? '整套已就绪 ' + aw.animaHave.length + '/' + ANIMA_FILES.length + ' 个文件，可直接生图'
+        : '未下齐 ' + aw.animaHave.length + '/' + ANIMA_FILES.length + ' 个文件 · 整套约 ' +
+          fmtBytes(animaTotal) + '，镜像一键下载，下完自动识别',
+      aw.animaReady
+        ? (kind === 'anima' ? '<span class="pill">当前引擎</span>'
+          : '<button class="btn primary sm" data-act="switchImgBackend" data-kind="anima">设为引擎</button>')
+        : '<button class="btn primary sm" data-act="animaDownload"' + (animaDlBusy ? ' disabled' : '') + '>' +
+          (animaDlBusy ? '下载中…' : '⚡ 一键下载整套') + '</button>',
+    );
+    html += wbDlProgressHtml(S.animaDl, 'wbAnimaDlText', 'wbAnimaDlFill');
+
+    // SD1.5
+    html += row(
+      '⚡ SD1.5 轻量（MNN）',
+      sdReady ? esc(sdName) + ' 已就绪，更快出图'
+        : '未下载 · Anything V5 约 1.19GB，镜像一键下载，下完自动解压识别',
+      sdReady
+        ? (kind === 'local_dream' ? '<span class="pill">当前引擎</span>'
+          : '<button class="btn primary sm" data-act="switchImgBackend" data-kind="local_dream">设为引擎</button>')
+        : '<button class="btn primary sm" data-act="mnnDownload" data-file="AnythingV5.zip"' +
+          (hubDlBusy ? ' disabled' : '') + '>' + (hubDlBusy ? '下载中…' : '一键下载') + '</button>',
+    );
+    if (hubDlBusy) {
+      const pct = S.hubDl.total > 0 ? Math.min(100, Math.round(S.hubDl.done * 100 / S.hubDl.total)) : 0;
+      html += '<div style="margin-top:8px;font-size:12px" id="hubDlText">下载中 ' + esc(fmtBytes(S.hubDl.done)) +
+        (S.hubDl.total > 0 ? ' / ' + esc(fmtBytes(S.hubDl.total)) + ' (' + pct + '%)' : '') + '</div>' +
+        '<div class="gen-prog-track" style="margin-top:6px"><div class="gen-prog-fill" id="hubDlBar" style="width:' + pct + '%"></div></div>';
+    }
+
+    // Winky
+    html += row(
+      '🔍 WinkyUpscaler2 ×4 放大（可选）',
+      winkyReady
+        ? '已就绪：' + [aw.winky.fast ? 'Fast' : '', aw.winky.detailed ? 'Detailed' : ''].filter(Boolean).join(' / ')
+        : '未下载 · Fast 版仅 6.5MB，出图后 4 倍放大',
+      winkyReady ? '<span class="pill">已就绪</span>'
+        : '<button class="btn primary sm" data-act="winkyDownload" data-key="fast"' +
+          (winkyDlBusy ? ' disabled' : '') + '>' + (winkyDlBusy ? '下载中…' : '一键下载') + '</button>',
+    );
+    html += wbDlProgressHtml(S.winkyDl, 'wbWinkyDlText', 'wbWinkyDlFill');
+    html += '<label class="switch" style="margin:10px 0 4px"><input type="checkbox" id="wbWinkyToggle"' +
+      (eng.winkyUpscale ? ' checked' : '') + (winkyReady ? '' : ' disabled') +
+      '> 生图后自动 ×4 放大' + (winkyReady ? '' : '（先下载 Fast 版）') + '</label>' +
+      '<label class="field" style="margin:6px 0 8px">放大模型<select id="wbWinkyModel">' +
+      WINKY_MODELS.map((m) => '<option value="' + m.key + '"' +
+        ((eng.winkyModel || 'fast') === m.key ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') +
+      '</select></label>';
+    html += '<div class="row" style="padding:4px 0 8px"><button class="btn ghost sm" data-act="wbGoModels">⚡ 模型管理（更多底模 / 卸载）›</button></div>';
+    html += '</div>';
+
+    if (!aw.animaReady && !sdReady && kind !== 'remote' && kind !== 'kengine') {
+      html += '<div class="card" style="border-color:var(--acc)"><b>先下载生图模型就能开始</b>' +
+        '<div class="muted" style="font-size:12px;margin-top:4px">推荐点上方「⚡ 一键下载整套」下 Anima-cpu（约 ' +
+        fmtBytes(animaTotal) + '，镜像下载），下完自动识别选中，回来填提示词就能生成，不用建小说。</div></div>';
+    }
+
+    // 提示词与生成
+    html += '<div class="h2">生图</div><div class="card">' +
+      '<label class="field">英文提示词<textarea id="wbPrompt" rows="3" placeholder="1girl, black hair, purple eyes, maid dress, sunset">' +
+        esc(wb.prompt) + '</textarea></label>' +
+      '<label class="field">负面提示词（可选，留空用默认）<textarea id="wbNeg" rows="2" placeholder="lowres, bad anatomy, bad hands, blurry, watermark, text">' +
+        esc(wb.neg) + '</textarea></label>' +
+      '<div class="muted" style="font-size:12px;margin-bottom:6px">画幅</div>' +
+      '<div class="seg" style="margin-bottom:12px">' +
+        ILL_RATIOS.map((r) => '<button class="tab' + (wb.ratio === r ? ' active' : '') +
+          '" data-act="wbRatio" data-ratio="' + r + '">' + r + '</button>').join('') +
+      '</div>' +
+      '<button class="btn primary" id="btnGenWb" data-act="wbGenerate" style="width:100%"' +
+        (genBusy ? ' disabled' : '') + '>' + (genBusy ? '生成中…' : '🎨 生成图片') + '</button>' +
+      '<div id="wbResult" style="margin-top:10px">';
+    if (genBusy) {
+      html += genProgressHtml();
+    } else if (wb.result) {
+      html += '<img class="preview-img" src="' + wb.result.dataUrl + '">' +
+        '<div class="muted">' + wb.result.width + '×' + wb.result.height + ' · ' +
+          wb.result.seconds + ' 秒 · seed ' + wb.result.seed + '</div>' +
+        '<div class="actions row" style="margin-top:8px">' +
+          '<button class="btn primary sm" data-act="wbSave"' + (wb.savedPath ? ' disabled' : '') + '>' +
+            (wb.savedPath ? '✓ 已保存' : (S.book ? '💾 存到本书图集' : '💾 保存图片')) + '</button>' +
+          (wb.savedPath ? '<span class="muted" style="font-size:11px;word-break:break-all">' + esc(wb.savedPath) + '</span>' : '') +
+        '</div>';
+    } else if (wb.error) {
+      html += '<div class="muted" style="color:var(--bad)">' + esc(wb.error) + '</div>';
+    } else {
+      html += '<div class="muted">填好英文提示词，点「生成图片」即可。生成结果会显示在这里，可保存到' +
+        (S.book ? '本书图集' : '生图工作台图集') + '。</div>';
+    }
+    html += '</div></div>';
+
+    // 最近保存
+    try {
+      const dir = wbSaveDir();
+      const files = (NS.fs.list(dir) || [])
+        .filter((f) => !f.isDir && /\.(jpe?g|png|webp)$/i.test(f.name))
+        .sort((a, b) => (b.mtime || 0) - (a.mtime || 0))
+        .slice(0, 6);
+      if (files.length) {
+        html += '<div class="h2">最近保存</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">' +
+          files.map((f) => {
+            const path = NS.fs.join(dir, f.name);
+            return '<img src="' + window.__nsImgSrc(path) + '" data-act="wbViewImg" data-path="' + esc(path) +
+              '" style="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:10px" alt="' + esc(f.name) + '">';
+          }).join('') + '</div>';
+      }
+    } catch (e) {}
+
+    $('main').innerHTML = html;
+
+    const pEl = $('wbPrompt');
+    if (pEl) pEl.addEventListener('input', () => { wbState().prompt = pEl.value; });
+    const nEl = $('wbNeg');
+    if (nEl) nEl.addEventListener('input', () => { wbState().neg = nEl.value; });
+    const wTog = $('wbWinkyToggle');
+    if (wTog) wTog.addEventListener('change', () => {
+      const st2 = settings(); st2.engine = st2.engine || {};
+      st2.engine.winkyUpscale = !!wTog.checked;
+      NS.store.saveSettings(st2);
+      NS.toast(wTog.checked ? '已开启生图后 ×4 放大' : '已关闭 ×4 放大');
+    });
+    const wSel = $('wbWinkyModel');
+    if (wSel) wSel.addEventListener('change', () => {
+      const st2 = settings(); st2.engine = st2.engine || {};
+      st2.engine.winkyModel = wSel.value;
+      NS.store.saveSettings(st2);
+      autoDetectAll(settings(), false);
+      renderWorkbench();
+    });
+  }
+
+  async function generateWorkbench() {
+    if (S._directGenRunning || S.illQueueRunning) {
+      NS.toast('当前已有图片正在生成，请稍候');
+      return;
+    }
+    const wb = wbState();
+    if ($('wbPrompt')) wb.prompt = $('wbPrompt').value;
+    if ($('wbNeg')) wb.neg = $('wbNeg').value;
+    if (!wb.prompt.trim()) {
+      NS.toast('先填英文提示词，例如：1girl, black hair, purple eyes, maid dress, sunset');
+      return;
+    }
+    const scan = autoDetectAll(settings(), false);
+    const st = settings();
+    const kind = (st.engine && st.engine.backend) || 'local_dream';
+    const aw = scan.anima || scanAnimaWinky();
+    if (kind === 'anima' && !aw.animaReady) {
+      wb.error = 'Anima 模型还没下齐（' + aw.animaHave.length + '/' + ANIMA_FILES.length +
+        '）：点上方「⚡ 一键下载整套」（约 2.0GB，镜像），下完自动识别后就能直接生成。';
+      renderWorkbench();
+      return;
+    }
+    if (kind === 'local_dream' && !scan.runnable.length) {
+      wb.error = 'SD1.5 模型还没下载：点上方 SD1.5 的「一键下载」，或改下 Anima-cpu 整套，下完自动识别后就能直接生成。';
+      renderWorkbench();
+      return;
+    }
+    wb.error = '';
+    wb.savedPath = '';
+    S._directGenRunning = true;
+    setBusy('✦ 正在生图…');
+    renderWorkbench();
+    try {
+      const isAnima = kind === 'anima';
+      const res = await runImageGeneration({
+        scenePrompt: wb.prompt,
+        characters: [],
+        framing: '',
+        suffix: '',
+        neg: wb.neg.trim() ||
+          'lowres, bad anatomy, bad hands, missing fingers, worst quality, low quality, blurry, watermark, text',
+        ratio: wb.ratio || '3:4',
+        steps: isAnima ? (wb.ratio === '1:1' ? 4 : 8)
+          : kind === 'local_dream' ? 20
+          : (st.sd && st.sd.steps) || 8,
+        cfg: isAnima ? 1.0
+          : kind === 'local_dream' ? 7
+          : (st.sd && st.sd.cfg) || 1.0,
+        seed: undefined,
+        refImagesB64: [],
+      });
+      wb.result = res;
+      wb.error = '';
+    } catch (e) {
+      wb.error = friendlyGenError(e);
+    } finally {
+      S._directGenRunning = false;
+      setBusy('');
+      if (S.view === 'workbench') renderWorkbench();
+    }
+  }
+
+  function saveWorkbenchImage() {
+    const wb = wbState();
+    if (!wb.result || wb.savedPath) return null;
+    try {
+      const dir = wbSaveDir();
+      NS.fs.mkdir(dir);
+      const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+      const path = NS.fs.join(dir, 'workbench-' + ts + '.jpg');
+      NS.writeBase64ToFile(wb.result.dataUrl.split(',')[1], path);
+      wb.savedPath = path;
+      NS.toast(S.book ? '已存到本书图集' : '已保存到生图工作台图集');
+      if (S.view === 'workbench') renderWorkbench();
+      return path;
+    } catch (e) {
+      NS.toast('保存失败：' + (e.message || e));
+      return null;
     }
   }
 
@@ -3222,6 +3556,7 @@
     if (changed) { try { NS.store.saveSettings(st); } catch (e) {} }
     try { autoDetectAll(settings(), false); } catch (e) {}
     if (S.view === 'engine') renderEngine();
+    if (S.view === 'workbench') renderWorkbench();
   }
   // RN 侧物理删除完成并刷新本地模型缓存后回调，再重新识别/选中。
   window.__nsLocalFileDeleted = function (path) {
@@ -3247,6 +3582,7 @@
       NS.toast('模型解压失败，请重新下载 MNN 模型包');
     }
     if (S.view === 'engine') renderEngine();
+    if (S.view === 'workbench') renderWorkbench();
   };
   function renderMnnDownloadCard(scan) {
     const hasRunnable = scan && scan.runnable.length;
@@ -3345,12 +3681,14 @@
         NS.setKeepScreenOn(false);
         const scan = autoDetectAll(settings(), true);
         if (S.view === 'engine') renderEngine();
+        if (S.view === 'workbench') renderWorkbench();
         if (onAllDone) onAllDone(scan);
         return;
       }
       const f = files[idx];
       S[stateKey] = { status: 'downloading', idx, count: files.length, done: 0, total: f.size || 0, speedMB: 0, name: f.name || f.save };
       if (S.view === 'engine') renderEngine();
+      if (S.view === 'workbench') renderWorkbench();
       NS.setKeepScreenOn(true);
       NS.downloader.start(f.url, dir + '/' + f.save, (ev) => {
         const cur = S[stateKey];
@@ -3360,6 +3698,16 @@
           cur.total = ev.total || cur.total;
           cur.speedMB = ev.speedMB || 0;
           if (S.view === 'engine') renderEngine();
+          if (S.view === 'workbench') {
+            const pct = cur.total > 0 ? Math.min(100, Math.round(cur.done * 100 / cur.total)) : 0;
+            const tEl = $(stateKey === 'winkyDl' ? 'wbWinkyDlText' : 'wbAnimaDlText');
+            const fEl = $(stateKey === 'winkyDl' ? 'wbWinkyDlFill' : 'wbAnimaDlFill');
+            if (tEl) tEl.textContent = '下载中 ' + (cur.name || '') +
+              (cur.count > 1 ? '（' + (cur.idx + 1) + '/' + cur.count + '）' : '') +
+              ' ' + fmtBytes(cur.done) + (cur.total > 0 ? ' / ' + fmtBytes(cur.total) + ' (' + pct + '%)' : '') +
+              (cur.speedMB > 0 ? ' · ' + cur.speedMB.toFixed(2) + ' MB/s' : '');
+            if (fEl) fEl.style.width = pct + '%';
+          }
         } else if (ev.status === 'done') {
           idx += 1;
           next();
@@ -3369,6 +3717,7 @@
           NS.setKeepScreenOn(false);
           NS.toast('下载失败：' + (f.name || f.save));
           if (S.view === 'engine') renderEngine();
+          if (S.view === 'workbench') renderWorkbench();
         }
       });
     };
@@ -3818,10 +4167,11 @@
           else if (/\.(safetensors|ckpt|pt)$/i.test(safeName) && !chipInfo().isSnapdragon) NS.toast('注意：safetensors 本机跑不了（需骁龙 Kengine 或云端），天玑请下 SD1.5 MNN');
         }
         if (S.view === 'engine') renderEngine();
+        if (S.view === 'workbench') renderWorkbench();
       }
     });
     S.hubDl.id = id;
-    renderEngine();
+    if (S.view === 'workbench') renderWorkbench(); else renderEngine();
   }
 
   const HUB_TRANS_LS_KEY = 'ns_hub_trans_cache_v3';
@@ -5169,6 +5519,7 @@
     else if (S.view === 'bench') renderBench();
     else if (S.view === 'about') renderAbout();
     else if (S.view === 'shelf') renderShelf();
+    else if (S.view === 'workbench') renderWorkbench();
     else if (S.view === 'writing') renderWriting();
     else if (S.view === 'engine') renderEngine();
     else if (S.view === 'settings') renderSettingsView();
@@ -5947,7 +6298,7 @@
       S.settings.engine.backend = kind;
       NS.store.saveSettings(S.settings);
       render();
-      const label = kind === 'kengine' ? 'Kengine (Metheus)' : (kind === 'remote' ? '云端生图 API' : '内置生图');
+      const label = kind === 'kengine' ? 'Kengine (Metheus)' : (kind === 'remote' ? '云端生图 API' : (kind === 'anima' ? 'Anima-cpu' : 'SD1.5 内置生图'));
       NS.toast('当前生图引擎：' + label);
     },
     pickKengineDir: async () => {
@@ -6438,7 +6789,7 @@
       if (aw.animaReady) {
         autoDetectAll(settings(), true);
         NS.toast('Anima-cpu 整套已就绪，已自动选中');
-        renderEngine();
+        if (S.view === 'workbench') renderWorkbench(); else renderEngine();
         return;
       }
       if (S.animaDl && S.animaDl.status === 'downloading') { NS.toast('Anima 正在下载中'); return; }
@@ -6456,7 +6807,8 @@
       });
     },
     animaCancelGen: () => {
-      try { NS.imageGen.create(S.settings).cancel && NS.imageGen.create(S.settings).cancel(); } catch (e) {}
+      S._directGenCancelled = true;
+      try { const b = NS.imageGen.create(S.settings); if (b.cancel) b.cancel(); } catch (e) {}
       NS.toast('正在取消生图…');
     },
     ldAdvanced: () => { S.ldAdv = !S.ldAdv; renderSettingsView(); },
@@ -6557,7 +6909,7 @@
       closeOverlay(); renderChat();
     },
     navNovel: () => setView('shelf'),
-    navImage: () => { S.modelTab = 'image'; setView('engine'); },
+    navImage: () => setView('workbench'),
     navModels: () => { S.modelTab = 'text'; setView('engine'); },
     navSettings: () => setView('settings'),
     newBook: () => {
@@ -6838,6 +7190,16 @@
     extractScenes: () => extractScenes(),
     pickScene: (el) => pickScene(el),
     generateIll: () => generateIll(),
+    wbGenerate: () => generateWorkbench(),
+    wbSave: () => saveWorkbenchImage(),
+    wbRatio: (el) => { wbState().ratio = el.getAttribute('data-ratio') || '3:4'; renderWorkbench(); },
+    wbGoModels: () => { S.modelTab = 'image'; setView('engine'); },
+    wbViewImg: (el) => {
+      const path = el.getAttribute('data-path');
+      openOverlay('<div class="grab"></div><h3>' + esc(NS.fs.baseName(path)) + '</h3>' +
+        '<img class="preview-img" src="' + window.__nsImgSrc(path) + '">' +
+        '<div class="muted" style="font-size:11px;word-break:break-all">' + esc(path) + '</div>');
+    },
     saveIll: () => { const p = saveIllToGallery(); if (p) { NS.toast('已存到图集'); $('btnSaveIll').disabled = true; } },
     insertIll: () => insertIll(),
     setRefIll: () => setRefIll(),

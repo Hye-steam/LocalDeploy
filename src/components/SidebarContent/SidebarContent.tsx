@@ -13,6 +13,7 @@ import {chatSessionStore, SessionMetaData} from '../../store';
 import {Menu, RenameModal, Checkbox} from '..';
 import {
   BenchmarkIcon,
+  CameraIcon,
   ChatIcon,
   EditIcon,
   ModelIcon,
@@ -344,8 +345,8 @@ export const SidebarContent: React.FC<DrawerContentComponentProps> = observer(
 
     // The drawer router closes the drawer only when the focused route changes.
     const navigateTo = React.useCallback(
-      (route: string) => {
-        props.navigation.navigate(route);
+      (route: string, params?: Record<string, unknown>) => {
+        props.navigation.navigate(route, params);
         props.navigation.closeDrawer();
       },
       [props.navigation],
@@ -572,9 +573,26 @@ export const SidebarContent: React.FC<DrawerContentComponentProps> = observer(
             <Drawer.Item
               label="小说"
               icon={() => <EditIcon stroke={theme.colors.primary} />}
-              onPress={() => navigateTo(ROUTES.NOVEL)}
+              onPress={() =>
+                navigateTo(ROUTES.NOVEL, {
+                  initialView: 'shelf',
+                  initialViewTs: Date.now(),
+                })
+              }
               style={styles.menuDrawerItem}
               testID="drawer-item-novel"
+            />
+            <Drawer.Item
+              label="生图"
+              icon={() => <CameraIcon stroke={theme.colors.primary} />}
+              onPress={() =>
+                navigateTo(ROUTES.NOVEL, {
+                  initialView: 'workbench',
+                  initialViewTs: Date.now(),
+                })
+              }
+              style={styles.menuDrawerItem}
+              testID="drawer-item-image-workbench"
             />
             <Drawer.Item
               label={l10n.components.sidebarContent.menuItems.benchmark}

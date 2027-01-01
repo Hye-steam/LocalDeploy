@@ -1,5 +1,7 @@
 package com.pocketpal
 
+import android.app.ActivityManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -23,8 +25,23 @@ class AnimaModule(reactContext: ReactApplicationContext) :
 
   @Volatile private var process: Process? = null
   @Volatile private var cancelled = false
+  @Volatile private var running = false
+  @Volatile private var lastEmitMs = 0L
+  @Volatile private var lastStep = -1
+
+  private fun availMemMb(): Long = try {
+    val am = reactApplicationContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val mi = ActivityManager.MemoryInfo(); am.getMemoryInfo(mi); mi.availMem / (1024 * 1024)
+  } catch (_: Throwable) { -1L }
+
+  private fun writeLog(text: String) {
+    try { File(reactApplicationContext.filesDir, "anima-last.log").writeText(text) } catch (_: Throwable) {}
+  }
 
   private fun emitProgress(step: Int, total: Int, stage: String) {
+    val now = System.currentTimeMillis()
+    if (step == lastStep && now - lastEmitMs < 500) return
+    lastStep = step; lastEmitMs = now
     try {
       reactApplicationContext
         .getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
@@ -47,9 +64,16 @@ class AnimaModule(reactContext: ReactApplicationContext) :
     upscaleModelPath: String,
     promise: Promise,
   ) {
+    if (running) { promise.reject("ANIMA", "已有一张图在生成，请等它完成或先取消"); return }
+    running = true
     thread {
       try {
         cancelled = false
+        val availMb = availMemMb()
+        writeLog("start availMemMb=$availMb size=${width}x$height steps=$steps upscale=${upscaleModelPath.isNotBlank()}\n")
+        if (availMb in 0 until 1600) {
+          throw IllegalStateException("手机可用内存不足（约 ${availMb}MB），Anima 需要约 1.6GB 以上。请先在模型页卸载聊天模型、关掉后台应用，再生图")
+        }
         val dir = File(modelDir)
         val required = listOf(
           "anima-q4.gguf", "qwen3-q4.gguf", "vae.safetensors", "taew.safetensors",
@@ -62,17 +86,23 @@ class AnimaModule(reactContext: ReactApplicationContext) :
         if (!exe.exists()) {
           throw IllegalStateException("内置 Anima 引擎未打包进此 APK（libsdcli.so 缺失），请用新版安装包")
         }
-        val w = (width / 16).coerceIn(16, 80) * 16
-        val h = (height / 16).coerceIn(16, 80) * 16
+        var w = (width / 16).coerceIn(16, 80) * 16
+        var h = (height / 16).coerceIn(16, 80) * 16
+        if (availMb in 1600 until 2600 && w.toLong() * h > 512L * 512L) {
+          val scale = kotlin.math.sqrt(512.0 * 512.0 / (w.toDouble() * h))
+          w = ((w * scale).toInt() / 16).coerceAtLeast(16) * 16
+          h = ((h * scale).toInt() / 16).coerceAtLeast(16) * 16
+          emitProgress(0, steps, "可用内存偏紧，已自动降到 ${w}×${h} 防闪退")
+        }
         val outFile = File(reactApplicationContext.cacheDir, "anima-out-${System.currentTimeMillis()}.png")
-        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        val threads = 3 // fewer thread workspaces = lower peak RAM on phone
         val cmd = mutableListOf(
           exe.absolutePath,
           "--diffusion-model", File(dir, "anima-q4.gguf").absolutePath,
           "--llm", File(dir, "qwen3-q4.gguf").absolutePath,
           "--vae", File(dir, "vae.safetensors").absolutePath,
           "--taesd", File(dir, "taew.safetensors").absolutePath,
-          "--mmap", "--attn-type", "flash",
+          "--mmap",
           "-p", prompt,
           "--steps", steps.coerceIn(1, 12).toString(),
           "--cfg-scale", cfg.toString(),
@@ -106,6 +136,15 @@ class AnimaModule(reactContext: ReactApplicationContext) :
         pb.environment()["SD_FAST_BLOCK"] = "0"
         pb.environment()["SD_FAST_CONV"] = "0"
         pb.environment()["SD_FAST_MATMUL"] = "0"
+        pb.environment()["SD_TAE_BAND_MB"] = "96"
+        // Child exec does not inherit the app linker namespace: make
+        // bundled libs (libomp etc.) in nativeLibraryDir findable.
+        pb.environment()["LD_LIBRARY_PATH"] =
+          reactApplicationContext.applicationInfo.nativeLibraryDir
+        if (availMb > 0) {
+          pb.environment()["SD_ANIMA_RAM_MB"] =
+            (availMb - 900).coerceIn(512, 1536).toString()
+        }
         val proc = pb.start()
         process = proc
         val tail = StringBuilder()
@@ -124,6 +163,7 @@ class AnimaModule(reactContext: ReactApplicationContext) :
         }
         val code = proc.waitFor()
         process = null
+        writeLog("exit=$code availMemMb=${availMemMb()}\n" + tail.toString())
         if (cancelled) throw IllegalStateException("已取消生图")
         if (code != 0 || !outFile.exists() || outFile.length() == 0L) {
           val last = tail.toString().trim().lines().takeLast(4).joinToString(" ")
@@ -136,13 +176,31 @@ class AnimaModule(reactContext: ReactApplicationContext) :
           val upModel = File(upscaleModelPath)
           if (upModel.exists() && upModel.length() > 0) {
             emitProgress(0, 1, "WinkyUpscaler2 放大中…")
-            val up = WinkyUpscaler.upscale(bmp, upModel)
-            if (up !== bmp) bmp.recycle()
-            bmp = up
+            try {
+              if (bmp.width.toLong() * bmp.height > 512L * 768L) {
+                emitProgress(0, 1, "原图较大，已跳过 Winky 放大防闪退")
+              } else {
+                val up = WinkyUpscaler.upscale(bmp, upModel)
+                if (up !== bmp) bmp.recycle()
+                bmp = up
+              }
+            } catch (e: Throwable) {
+              // ONNX runs in-process: never let upscale failure lose
+              // the finished image or take the app down with it.
+              writeLog("winky failed, keep original: ${e.message}\n")
+              emitProgress(0, 1, "Winky 放大失败，已保留原图")
+            }
           }
         }
+        if (bmp.width.toLong() * bmp.height > 1600L * 2400L) {
+          val scale = kotlin.math.sqrt(1600.0 * 2400.0 / (bmp.width.toDouble() * bmp.height))
+          val scaled = Bitmap.createScaledBitmap(
+            bmp, (bmp.width * scale).toInt().coerceAtLeast(1),
+            (bmp.height * scale).toInt().coerceAtLeast(1), true)
+          if (scaled !== bmp) { bmp.recycle(); bmp = scaled }
+        }
         val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+        bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
         val result = Arguments.createMap().apply {
           putString("b64", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
           putInt("width", bmp.width); putInt("height", bmp.height)
@@ -151,7 +209,10 @@ class AnimaModule(reactContext: ReactApplicationContext) :
         promise.resolve(result)
       } catch (e: Throwable) {
         process = null
+        writeLog("failed: ${e.javaClass.simpleName}: ${e.message} availMemMb=${availMemMb()}\n")
         promise.reject("ANIMA", e.message ?: "Anima 生图失败")
+      } finally {
+        running = false
       }
     }
   }

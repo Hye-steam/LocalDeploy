@@ -51,6 +51,17 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // Persist uncaught crashes so the next launch can show/read the
+    // cause instead of a silent flash-exit (image-gen diagnosis).
+    val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+      try {
+        java.io.File(filesDir, "crash-last.log").writeText(
+          "thread=" + thread.name + "\n" +
+            android.util.Log.getStackTraceString(error))
+      } catch (_: Throwable) {}
+      prevHandler?.uncaughtException(thread, error)
+    }
     // Enable Adreno large buffer support on Qualcomm A7X/A8X GPUs.
     // The OpenCL backend in llama.rn self-gates on GPU family and the
     // cl_qcom_large_buffer extension — this is a no-op on non-Adreno devices.

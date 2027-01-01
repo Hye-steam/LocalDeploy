@@ -1,0 +1,41 @@
+name: tmp-unpack-v060
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: pocketpal-base
+          fetch-depth: 0
+      - name: Unpack v0.6.0 source over pocketpal-base
+        run: |
+          set -eux
+          test -f localdeploy-v060-src.tar.gz
+          mkdir -p /tmp/src /tmp/keep-workflows
+          if [ -d .github/workflows ]; then cp -a .github/workflows/. /tmp/keep-workflows/; fi
+          tar -tzf localdeploy-v060-src.tar.gz | head -n 100
+          tar -xzf localdeploy-v060-src.tar.gz -C /tmp/src
+          SRC=/tmp/src
+          count=$(find /tmp/src -mindepth 1 -maxdepth 1 | wc -l)
+          if [ "$count" -eq 1 ]; then
+            only=$(find /tmp/src -mindepth 1 -maxdepth 1 -type d)
+            if [ -n "$only" ] && { [ -f "$only/package.json" ] || [ -d "$only/android" ] || [ -d "$only/src" ]; }; then SRC="$only"; fi
+          fi
+          echo "SRC=$SRC"
+          ls -la "$SRC" | head -n 50
+          rsync -a --exclude='.git/' --exclude='.github/workflows/' --exclude='localdeploy-v060-src.tar.gz' "$SRC"/ ./
+          rm -rf .github/workflows
+          mkdir -p .github/workflows
+          cp -a /tmp/keep-workflows/. .github/workflows/
+          rm -f localdeploy-v060-src.tar.gz .github/workflows/tmp-unpack-v060.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git diff --cached --stat
+          git commit -m "feat: v0.6.0 anima-cpu winky"
+          git push origin HEAD:pocketpal-base

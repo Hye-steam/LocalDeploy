@@ -139,6 +139,10 @@ export const AboutScreen: React.FC = () => {
           </View>
           <Text style={styles.creditText}>
             基于开源项目 PocketPal AI 二次开发，遵循 MIT 许可，感谢原作者。
+            内置生图：stable-diffusion.cpp（MIT）跑 Anima（CircleStone
+            Labs 非商用许可）、MNN（Apache-2.0）、WinkyUpscaler2
+            （Apache-2.0，Luca Castelli / getwinky.me）；模型均为
+            下载式安装，不打包进 APK。
           </Text>
         </View>
       </ScrollView>

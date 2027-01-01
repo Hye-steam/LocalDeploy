@@ -32,6 +32,7 @@ class MainApplication : Application(), ReactApplication {
               add(NavigationBarPackage())
               add(SpeechPlaybackPackage())
               add(com.pocketpal.SdMnnPackage())
+              add(com.pocketpal.AnimaPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

@@ -292,6 +292,10 @@
       const ready = !!(rc.baseUrl && String(rc.baseUrl).trim());
       return { kind: 'remote', label: '云端生图', running: ready, detail: rc };
     }
+    if (kind === 'anima') {
+      const ready = !!(cfg.engine && cfg.engine.animaReady);
+      return { kind: 'anima', label: 'Anima-cpu', running: ready, detail: {} };
+    }
     const ls = NS.engine.status();
     return { kind: 'local_dream', label: '内置生图', running: !!ls.running, detail: ls };
   }
@@ -832,7 +836,7 @@
   }
   function renderAbout() {
     setTopTitle('关于');
-    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.3.0</div>' +
+    $('main').innerHTML = '<div class="ld-list"><div class="ld-item"><div class="ld-item-t">LocalDeploy v0.6.0</div>' +
       '<div class="ld-item-s">本地模型聊天 · 角色 Pals · 小说创作 · 本地生图<br>生图引擎为内置 SdMnn（MNN，Apache-2.0）</div></div></div>';
   }
   function renderShelf() {
@@ -2527,6 +2531,7 @@
         '<div class="gen-prog-head"><span id="genProgStage">正在准备引擎…</span><span id="genProgPct">6%</span></div>' +
         '<div class="gen-prog-sub" id="genProgSub">已用 0s · 正在估算剩余时间…</div>' +
         '<div class="gen-prog-track"><div class="gen-prog-fill" id="genProgFill"></div></div>' +
+        '<button class="btn ghost sm" data-act="animaCancelGen" style="margin-top:8px">取消生图</button>' +
       '</div>';
       const dTracker = createGenProgressTracker({
         steps: req.steps,
@@ -3071,9 +3076,51 @@
   function mnnModelUrl(file) {
     return 'https://hf-mirror.com/xororz/sd-mnn/resolve/main/' + file;
   }
+  // ---- Anima-cpu 整套（v0.6.0，天玑主力）+ WinkyUpscaler2 ----
+  // 与 Muse VM anima-cpu 同一套文件/参数；镜像优先，原生下载器
+  // hf-mirror -> ModelScope -> huggingface.co 回退。模型不打包进 APK。
+  const ANIMA_DIR = AUTO_IMAGE_MODEL_DIR + '/anima-cpu';
+  const WINKY_DIR = AUTO_IMAGE_MODEL_DIR + '/winky';
+  const ANIMA_FILES = [
+    { save: 'anima-q4.gguf', name: 'Anima Turbo v1.1 Q4_K_M', size: 1384407168,
+      url: 'https://hf-mirror.com/vanes430/Anima-Turbo-V1.1-GGUF/resolve/main/anima-turbo-v1.1-Q4_K_M.gguf' },
+    { save: 'qwen3-q4.gguf', name: 'Qwen3-0.6B 文本编码器 Q4_K_S', size: 383270080,
+      url: 'https://hf-mirror.com/mradermacher/Qwen3-0.6B-Base-GGUF/resolve/main/Qwen3-0.6B-Base.Q4_K_S.gguf' },
+    { save: 'vae.safetensors', name: 'Qwen-Image VAE', size: 253806246,
+      url: 'https://hf-mirror.com/Comfy-Org/Qwen-Image/resolve/main/split_files/vae/qwen_image_vae.safetensors' },
+    { save: 'taew.safetensors', name: 'TAEHV 轻量 VAE', size: 22642902,
+      url: 'https://raw.githubusercontent.com/madebyollin/taehv/0ad83bb8fdc48e9e94138704e939d500a3b43660/safetensors/taew2_1.safetensors' },
+  ];
+  const WINKY_MODELS = [
+    { key: 'fast', save: 'WinkyUpscaler2-Fast_x4_dynamic.onnx', name: 'WinkyUpscaler2 Fast ×4', size: 6491454,
+      desc: '轻量 6.5MB · 推荐', url: 'https://raw.githubusercontent.com/zyromay/WinkyUpscaler-2/main/weights/WinkyUpscaler2-Fast_x4_dynamic.onnx' },
+    { key: 'detailed', save: 'WinkyUpscaler2-Detailed_x4_dynamic.onnx', name: 'WinkyUpscaler2 Detailed ×4', size: 40904534,
+      desc: '画质优先 40.9MB · 更慢', url: 'https://raw.githubusercontent.com/zyromay/WinkyUpscaler-2/main/weights/WinkyUpscaler2-Detailed_x4_dynamic.onnx' },
+  ];
+  function scanAnimaWinky() {
+    const out = { animaReady: false, animaHave: [], animaMissing: [], winky: {} };
+    try {
+      const list = (NS.downloader && NS.downloader.listModels)
+        ? (NS.downloader.listModels(ANIMA_DIR) || []) : [];
+      ANIMA_FILES.forEach((f) => {
+        const hit = list.find((x) => x.name === f.save && !x.isPart && (x.size || 0) >= f.size * 0.9);
+        if (hit) out.animaHave.push(f); else out.animaMissing.push(f);
+      });
+      out.animaReady = out.animaMissing.length === 0;
+    } catch (e) { out.animaMissing = ANIMA_FILES.slice(); }
+    try {
+      const list = (NS.downloader && NS.downloader.listModels)
+        ? (NS.downloader.listModels(WINKY_DIR) || []) : [];
+      WINKY_MODELS.forEach((m) => {
+        const hit = list.find((x) => x.name === m.save && !x.isPart && (x.size || 0) >= m.size * 0.9);
+        if (hit) out.winky[m.key] = { path: WINKY_DIR + '/' + m.save, size: hit.size || m.size };
+      });
+    } catch (e) {}
+    return out;
+  }
   const _unzipAsked = new Set();
   function scanAutoModels() {
-    const out = { text: [], runnable: [], mismatch: [], zips: [] };
+    const out = { text: [], runnable: [], mismatch: [], zips: [], anima: null };
     try {
       const list = (NS.downloader && NS.downloader.listModels)
         ? (NS.downloader.listModels('/sdcard/NovelStudio/models') || []) : [];
@@ -3090,6 +3137,7 @@
         if (!f || f.isPart) return;
         const path = f.path || (AUTO_IMAGE_MODEL_DIR + '/' + f.name);
         if (f.isDir) {
+          if (f.name === 'anima-cpu' || f.name === 'winky') return;
           out.runnable.push({ name: f.name, path, size: f.size || 0, format: 'MNN 文件夹' });
         } else if (/\.zip$/i.test(f.name)) {
           out.zips.push({ name: f.name, path, size: f.size || 0, format: 'MNN 压缩包' });
@@ -3100,6 +3148,7 @@
       });
     } catch (e) {}
     out.text.sort((a, b) => (b.mtime - a.mtime) || (b.size - a.size));
+    out.anima = scanAnimaWinky();
     return out;
   }
   function autoDetectAll(st, announce) {
@@ -3138,6 +3187,21 @@
         if (announce) NS.toast('已自动识别生图模型：' + scan.runnable[0].name);
       }
     }
+    // Anima-cpu：整套下齐自动识别/选中（只自动切一次，之后尊重手动选择）
+    st.engine = st.engine || {};
+    const aw = scan.anima || scanAnimaWinky();
+    if (!!st.engine.animaReady !== aw.animaReady) { st.engine.animaReady = aw.animaReady; changed = true; }
+    if (aw.animaReady && !st.engine.animaAutoSelected &&
+        st.engine.backend !== 'remote' && st.engine.backend !== 'kengine') {
+      st.engine.backend = 'anima';
+      st.engine.animaAutoSelected = true;
+      changed = true;
+      if (announce) NS.toast('已自动识别 Anima-cpu 整套模型，可直接生图');
+    }
+    const winkyKey = st.engine.winkyModel === 'detailed' ? 'detailed' : 'fast';
+    const winkyPath = (aw.winky[winkyKey] && aw.winky[winkyKey].path) ||
+      (aw.winky.fast && aw.winky.fast.path) || (aw.winky.detailed && aw.winky.detailed.path) || '';
+    if ((st.engine.winkyPath || '') !== winkyPath) { st.engine.winkyPath = winkyPath; changed = true; }
     try { autoMountDownloadedImageModels(st); } catch (e) {}
     if (changed) { try { NS.store.saveSettings(st); } catch (e) {} }
     return scan;
@@ -3149,6 +3213,12 @@
     if (st.engine && st.engine.model === deletedPath) { st.engine.model = ''; changed = true; }
     if (st.llama && st.llama.modelPath === deletedPath) { st.llama.modelPath = ''; st.llama.modelName = ''; changed = true; }
     if (st.kengine && st.kengine.modelType === deletedPath) { st.kengine.modelType = ''; changed = true; }
+    if (st.engine && deletedPath.indexOf('/anima-cpu') >= 0) {
+      st.engine.animaReady = false; st.engine.animaAutoSelected = false;
+      if (st.engine.backend === 'anima') st.engine.backend = 'local_dream';
+      changed = true;
+    }
+    if (st.engine && deletedPath.indexOf('/winky/') >= 0) { st.engine.winkyPath = ''; changed = true; }
     if (changed) { try { NS.store.saveSettings(st); } catch (e) {} }
     try { autoDetectAll(settings(), false); } catch (e) {}
     if (S.view === 'engine') renderEngine();
@@ -3181,10 +3251,10 @@
   function renderMnnDownloadCard(scan) {
     const hasRunnable = scan && scan.runnable.length;
     return '<div class="card" style="border-color:var(--acc)">' +
-      '<div style="font-weight:700">⚡ 本机能真跑的生图模型（SD1.5 MNN）</div>' +
+      '<div style="font-weight:700">⚡ 轻量选项：SD1.5 MNN 生图模型</div>' +
       '<div class="muted" style="font-size:11.5px;margin:6px 0 10px">' +
         (hasRunnable ? '已自动识别就绪模型，可直接在 APP 内生图。想换画风可再下一套，下载完自动解压、自动选中。'
-          : '天玑/非骁龙本机生图用 SD1.5 MNN（CPU/GPU）。点一下镜像直下，下载完自动解压、自动识别、自动选中，不用选文件夹。') +
+          : '更快出图/更省电的轻量选择。点一下镜像直下，下载完自动解压、自动识别、自动选中，不用选文件夹。') +
       '</div>' +
       MNN_SD15_MODELS.map((m) => {
         const doneEntry = scan ? scan.runnable.find((x) => x.name.toLowerCase() === m.file.replace(/\.zip$/i, '').toLowerCase()) : null;
@@ -3196,6 +3266,113 @@
             : '<button class="btn primary sm" data-act="mnnDownload" data-file="' + esc(m.file) + '" style="flex-shrink:0">一键下载</button>') +
         '</div>';
       }).join('') + '</div>';
+  }
+
+  function renderAnimaCard(scan) {
+    const aw = (scan && scan.anima) || scanAnimaWinky();
+    const st = settings(); const eng = st.engine || {};
+    const dl = S.animaDl;
+    const totalSize = ANIMA_FILES.reduce((a, f) => a + f.size, 0);
+    let html = '<div class="card" style="border-color:var(--acc)">' +
+      '<div style="font-weight:700">🌸 Anima-cpu 整套（天玑主力 · 内置直跑）</div>' +
+      '<div class="muted" style="font-size:11.5px;margin:6px 0 10px">' +
+      (aw.animaReady
+        ? '整套已就绪并自动选中，APP 内 CPU 直接生图，不用外部软件。512×512 约 4 步、512×768 约 8 步，CFG 1。'
+        : 'Anima Turbo Q4 + Qwen3 文本编码器 + VAE/TAE 共约 ' + fmtBytes(totalSize) +
+          '，镜像一键下载整套，下完自动识别选中。已就绪 ' + aw.animaHave.length + '/' + ANIMA_FILES.length + ' 个文件。') +
+      '<br>Anima 为 CircleStone Labs 非商用许可，模型下载式安装、不打包进 APK。' +
+      '</div>';
+    ANIMA_FILES.forEach((f) => {
+      const have = aw.animaHave.some((x) => x.save === f.save);
+      html += '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--line)">' +
+        '<div style="flex:1;min-width:0;font-size:12px">' + esc(f.name) +
+        ' <span class="muted" style="font-size:11px">' + esc(fmtBytes(f.size)) + '</span></div>' +
+        (have ? '<span class="pill">已就绪</span>' : '<span class="muted" style="font-size:11px">未下载</span>') +
+        '</div>';
+    });
+    if (dl && dl.status === 'downloading') {
+      const pct = dl.total > 0 ? Math.min(100, Math.round(dl.done * 100 / dl.total)) : 0;
+      html += '<div style="margin-top:10px;font-size:12px">下载中 ' + esc(dl.name || '') +
+        '（' + (dl.idx + 1) + '/' + dl.count + '）' + esc(fmtBytes(dl.done)) +
+        (dl.total > 0 ? ' / ' + esc(fmtBytes(dl.total)) + ' (' + pct + '%)' : '') +
+        (dl.speedMB > 0 ? ' · ' + dl.speedMB.toFixed(2) + ' MB/s' : '') + '</div>' +
+        '<div class="gen-prog-track" style="margin-top:6px"><div class="gen-prog-fill" style="width:' + pct + '%"></div></div>';
+    } else if (dl && dl.status === 'error') {
+      html += '<div class="muted" style="margin-top:10px;color:var(--bad)">下载失败：' + esc(dl.error || '') + '，再点一键下载可断点续传。</div>';
+    }
+    html += '<div class="actions row" style="margin-top:10px;gap:8px;flex-wrap:wrap">';
+    if (!aw.animaReady) {
+      html += '<button class="btn primary sm" data-act="animaDownload">⚡ 一键下载 Anima-cpu 整套</button>';
+    } else {
+      html += (eng.backend === 'anima'
+        ? '<span class="pill">当前生图引擎</span>'
+        : '<button class="btn primary sm" data-act="switchImgBackend" data-kind="anima">设为生图引擎</button>') +
+        '<button class="btn danger sm" data-act="uninstallLocalModel" data-path="' + esc(ANIMA_DIR) +
+        '" data-name="Anima-cpu 整套模型" data-size="' + totalSize + '">卸载模型</button>';
+    }
+    html += '</div></div>';
+    // WinkyUpscaler2
+    html += '<div class="card">' +
+      '<div style="font-weight:700">🔍 WinkyUpscaler2 ×4 放大（可选）</div>' +
+      '<div class="muted" style="font-size:11.5px;margin:6px 0 10px">出图后 4 倍放大。默认关闭（放大更慢、图更大）；512 出图后放大效果最好。Apache-2.0，下载式安装。</div>';
+    WINKY_MODELS.forEach((m) => {
+      const hit = aw.winky[m.key];
+      html += '<div class="row" style="justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)">' +
+        '<div style="flex:1;min-width:0"><div style="font-size:12.5px;font-weight:600">' + esc(m.name) + '</div>' +
+        '<div class="muted" style="font-size:11px">' + esc(m.desc) + '</div></div>' +
+        (hit
+          ? '<span class="pill">已就绪</span><button class="btn danger sm" data-act="uninstallLocalModel" data-path="' +
+            esc(hit.path) + '" data-name="' + esc(m.name) + '" data-size="' + (hit.size || m.size) + '">卸载模型</button>'
+          : '<button class="btn primary sm" data-act="winkyDownload" data-key="' + m.key + '">一键下载</button>') +
+        '</div>';
+    });
+    const winkyReady = !!(aw.winky.fast || aw.winky.detailed);
+    html += '<label class="switch" style="margin:10px 0 4px"><input type="checkbox" id="winkyUpscaleToggle"' +
+      (eng.winkyUpscale ? ' checked' : '') + (winkyReady ? '' : ' disabled') +
+      '> 生图后自动 ×4 放大' + (winkyReady ? '' : '（先下载 Fast 版）') + '</label>' +
+      '<label class="field" style="margin-top:6px">放大模型<select id="winkyModelSel">' +
+      WINKY_MODELS.map((m) => '<option value="' + m.key + '"' +
+        ((eng.winkyModel || 'fast') === m.key ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') +
+      '</select></label></div>';
+    return html;
+  }
+  // 顺序下载整套文件（原生下载器单任务），进度写 S.animaDl 并刷新引擎页
+  function downloadFileChain(files, dir, stateKey, onAllDone) {
+    let idx = 0;
+    const next = () => {
+      if (idx >= files.length) {
+        S[stateKey] = { status: 'done', idx: files.length, count: files.length, done: 0, total: 0, speedMB: 0, name: '' };
+        NS.setKeepScreenOn(false);
+        const scan = autoDetectAll(settings(), true);
+        if (S.view === 'engine') renderEngine();
+        if (onAllDone) onAllDone(scan);
+        return;
+      }
+      const f = files[idx];
+      S[stateKey] = { status: 'downloading', idx, count: files.length, done: 0, total: f.size || 0, speedMB: 0, name: f.name || f.save };
+      if (S.view === 'engine') renderEngine();
+      NS.setKeepScreenOn(true);
+      NS.downloader.start(f.url, dir + '/' + f.save, (ev) => {
+        const cur = S[stateKey];
+        if (!cur) return;
+        if (ev.status === 'downloading') {
+          cur.done = ev.done || cur.done;
+          cur.total = ev.total || cur.total;
+          cur.speedMB = ev.speedMB || 0;
+          if (S.view === 'engine') renderEngine();
+        } else if (ev.status === 'done') {
+          idx += 1;
+          next();
+        } else {
+          S[stateKey] = { status: 'error', idx, count: files.length, done: cur.done, total: cur.total,
+            speedMB: 0, name: f.name || f.save, error: ev.error || ev.status || '下载失败' };
+          NS.setKeepScreenOn(false);
+          NS.toast('下载失败：' + (f.name || f.save));
+          if (S.view === 'engine') renderEngine();
+        }
+      });
+    };
+    next();
   }
 
   function buildGroupedModelOptions(selectedVal, kcfg, showAll) {
@@ -3430,16 +3607,11 @@
     rec.chip = chip;
     if (!chip.isSnapdragon) {
       // 非骁龙：去掉 Kengine，改推本机真能跑的内置 MNN/CPU 或云端
-      if (info.tier === 'flagship' || info.tier === 'high') {
-        rec.engine = '内置生图 · SD1.5 MNN';
-        rec.model = 'Anything V5.0 / Absolute Reality（SD1.5 MNN）';
-        rec.size = '512×512';
-        rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了，Anima/MOSS 的 safetensors 本机也跑不了；推荐 SD1.5 MNN 本地出图（下方一键下载），或云端 API 跑 Anima / MOSS-Image 满血。';
-      } else if (info.tier === 'mid') {
-        rec.engine = '内置生图 · SD1.5 MNN';
-        rec.model = 'Anything V5.0（SD1.5 MNN）';
-        rec.size = '512×512';
-        rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了；中配跑 SD1.5 MNN 速度画质均衡（下方一键下载）。';
+      if (info.tier === 'flagship' || info.tier === 'high' || info.tier === 'mid') {
+        rec.engine = '内置 Anima-cpu（stable-diffusion.cpp）';
+        rec.model = 'Anima Turbo Q4 + WinkyUpscaler2 ×4（可选）';
+        rec.size = '512×768';
+        rec.why = '本机芯片 ' + chip.label + ' 无骁龙 Hexagon NPU，Kengine 用不了；Anima-cpu 是 GGUF 量化版，天玑 CPU 可直接跑（下方一键下载整套约 2.0GB）。SD1.5 MNN 保留为更快出图的轻量选项。';
       }
     }
     return rec;
@@ -3457,7 +3629,7 @@
       '<div class="muted" style="font-size:11.5px;margin-top:6px">' + esc(rec.why) + '</div>' +
       '<div class="actions row" style="margin-top:10px">' +
         (rec.chip && !rec.chip.isSnapdragon
-          ? '<button class="btn primary sm" data-act="mnnDownload" data-file="AnythingV5.zip">⚡ 一键下载 Anything V5（MNN）</button>'
+          ? '<button class="btn primary sm" data-act="animaDownload">🌸 一键下载 Anima-cpu 整套</button>'
           : '<button class="btn primary sm" data-act="hubJumpImage">🎨 去下载推荐底模</button>') +
       '</div>' +
     '</div>';
@@ -4535,7 +4707,8 @@
     }
 
     html += '<div class="seg" style="margin:0 0 12px">' +
-      '<button class="tab' + (backendKind === 'local_dream' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="local_dream">⚡ 内置生图</button>' +
+      '<button class="tab' + (backendKind === 'anima' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="anima">🌸 Anima-cpu</button>' +
+      '<button class="tab' + (backendKind === 'local_dream' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="local_dream">⚡ SD1.5 轻量</button>' +
       (chip.isSnapdragon ? '<button class="tab' + (backendKind === 'kengine' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="kengine">🚀 Kengine</button>' : '') +
       '<button class="tab' + (backendKind === 'remote' ? ' active' : '') + '" data-act="switchImgBackend" data-kind="remote">☁️ 云端 API</button>' +
     '</div>';
@@ -4701,8 +4874,9 @@
             '<button class="btn danger sm" data-act="uninstallLocalModel" data-path="' + esc(m.path) + '" data-name="' + esc(m.name) + '" data-size="' + (Number(m.size) || 0) + '" style="flex-shrink:0">卸载模型</button>' +
           '</div>'
         ).join('') +
-        '<br>这些是 safetensors 格式，内置引擎跑不了（需要骁龙 Kengine 或云端 API）。本机请用下方 SD1.5 MNN，一键下载后自动识别，APP 内直接生图。</div></div>';
+        '<br>这些是 safetensors 格式，内置引擎跑不了（需要骁龙 Kengine 或云端 API）。本机请用下方 Anima-cpu 整套或 SD1.5 MNN，一键下载后自动识别，APP 内直接生图。</div></div>';
     }
+    html += renderAnimaCard(scan);
     html += renderMnnDownloadCard(scan);
     const models = NS.fs.list(NS.paths.modelsDir).filter((f) => f.isDir);
     const cur = st.engine.model || '';
@@ -4734,6 +4908,21 @@
     html += '<div class="h2">日志</div><div class="log-box" id="engLog">' + esc(status.log || '') + '</div>';
     $('main').innerHTML = html;
 
+    const wTog = $('winkyUpscaleToggle');
+    if (wTog) wTog.addEventListener('change', () => {
+      const st2 = settings(); st2.engine = st2.engine || {};
+      st2.engine.winkyUpscale = !!wTog.checked;
+      NS.store.saveSettings(st2);
+      NS.toast(wTog.checked ? '已开启生图后 ×4 放大' : '已关闭 ×4 放大');
+    });
+    const wSel = $('winkyModelSel');
+    if (wSel) wSel.addEventListener('change', () => {
+      const st2 = settings(); st2.engine = st2.engine || {};
+      st2.engine.winkyModel = wSel.value;
+      NS.store.saveSettings(st2);
+      autoDetectAll(settings(), false);
+      renderEngine();
+    });
     if (S.engineTimer) clearInterval(S.engineTimer);
     S.engineTimer = setInterval(function () {
       if (S.view !== 'engine' || (S.modelTab || 'text') !== 'image') return;
@@ -4890,7 +5079,7 @@
 
     html += '<div class="row" style="margin-top:4px"><button class="btn primary" data-act="saveSettings">💾 保存设置</button></div>';
 
-    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.3.0 · 书库：' + esc(NS.paths.root) + '<br>生图引擎为内置 <span style="color:var(--acc)" data-act="openLd">SdMnn</span>（MNN，Apache-2.0）。</div>';
+    html += '<div class="h2">关于</div><div class="card muted">LocalDeploy v0.6.0 · 书库：' + esc(NS.paths.root) + '<br>生图引擎为内置 Anima-cpu（stable-diffusion.cpp，MIT；Anima 模型 CircleStone 非商用许可）+ SdMnn（MNN，Apache-2.0）+ WinkyUpscaler2（Apache-2.0），模型均下载式安装。</div>';
     $('main').innerHTML = html;
     document.querySelectorAll('[data-ldslider]').forEach((el) => {
       el.addEventListener('input', () => {
@@ -5754,7 +5943,7 @@
         NS.toast('本机芯片无骁龙 Hexagon NPU，Kengine 用不了，已推荐内置生图');
         return;
       }
-      const kind = (raw === 'kengine' || raw === 'remote') ? raw : 'local_dream';
+      const kind = (raw === 'kengine' || raw === 'remote' || raw === 'anima') ? raw : 'local_dream';
       S.settings.engine.backend = kind;
       NS.store.saveSettings(S.settings);
       render();
@@ -6243,6 +6432,32 @@
       }
       NS.toast('开始镜像下载 ' + file + '，下载完自动解压识别');
       startHubDownloadUrl(mnnModelUrl(file), file, AUTO_IMAGE_MODEL_DIR);
+    },
+    animaDownload: () => {
+      const aw = scanAnimaWinky();
+      if (aw.animaReady) {
+        autoDetectAll(settings(), true);
+        NS.toast('Anima-cpu 整套已就绪，已自动选中');
+        renderEngine();
+        return;
+      }
+      if (S.animaDl && S.animaDl.status === 'downloading') { NS.toast('Anima 正在下载中'); return; }
+      NS.toast('开始镜像下载 Anima-cpu 整套（' + aw.animaMissing.length + ' 个文件），下完自动识别');
+      downloadFileChain(aw.animaMissing, ANIMA_DIR, 'animaDl', () => {
+        NS.toast('Anima-cpu 整套下载完成，已自动识别选中，可直接生图');
+      });
+    },
+    winkyDownload: (el) => {
+      const m = WINKY_MODELS.find((x) => x.key === el.getAttribute('data-key')) || WINKY_MODELS[0];
+      if (S.winkyDl && S.winkyDl.status === 'downloading') { NS.toast('Winky 正在下载中'); return; }
+      NS.toast('开始下载 ' + m.name);
+      downloadFileChain([m], WINKY_DIR, 'winkyDl', () => {
+        NS.toast(m.name + ' 下载完成，在上方打开「生图后自动 ×4 放大」即可');
+      });
+    },
+    animaCancelGen: () => {
+      try { NS.imageGen.create(S.settings).cancel && NS.imageGen.create(S.settings).cancel(); } catch (e) {}
+      NS.toast('正在取消生图…');
     },
     ldAdvanced: () => { S.ldAdv = !S.ldAdv; renderSettingsView(); },
     ldToggle: (el) => {

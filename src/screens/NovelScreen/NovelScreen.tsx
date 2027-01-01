@@ -75,6 +75,14 @@ const NOVEL_MODEL_DIRS: {logical: string; rel: string}[] = [
     logical: '/sdcard/NovelStudio/models/loras',
     rel: 'NovelStudio/models/loras',
   },
+  {
+    logical: '/sdcard/NovelStudio/models/image/anima-cpu',
+    rel: 'NovelStudio/models/image/anima-cpu',
+  },
+  {
+    logical: '/sdcard/NovelStudio/models/image/winky',
+    rel: 'NovelStudio/models/image/winky',
+  },
   {logical: '/novel/models', rel: 'NovelStudio/models'},
   {logical: '/novel/models/whisper', rel: 'NovelStudio/models/whisper'},
 ];
@@ -644,7 +652,7 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
               builtin: true,
               type: 'sd15',
               lastError: '',
-              log: '内置生图引擎（SdMnn）就绪，APP 内直接生图',
+              log: '内置生图引擎就绪（Anima-cpu / SdMnn），APP 内直接生图',
             },
           )})`,
         );
@@ -654,6 +662,19 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
       },
       [inject],
     );
+
+    useEffect(() => {
+      if (!NativeModules.Anima) {
+        return;
+      }
+      const emitter = new NativeEventEmitter(NativeModules.Anima);
+      const sub = emitter.addListener('AnimaProgress', (e: any) => {
+        inject(
+          `window.__nsAnimaProgress && window.__nsAnimaProgress(${Number(e?.step) || 0},${Number(e?.total) || 0},${JSON.stringify(String(e?.stage || ''))})`,
+        );
+      });
+      return () => sub.remove();
+    }, [inject]);
 
     useEffect(() => {
       const emitter = new NativeEventEmitter(NativeModules.SdMnn);
@@ -765,6 +786,40 @@ export const NovelScreen: React.FC<{navigation?: any}> = observer(
             })().catch(() => {});
             break;
           }
+          case 'animaGenerate': {
+            (async () => {
+              const id = String(msg.id ?? '');
+              try {
+                const req = JSON.parse(String(msg.reqJson ?? '{}'));
+                const physical = novelPhysicalPath(String(req.modelDir ?? ''));
+                const upscale = req.upscaleModelPath
+                  ? novelPhysicalPath(String(req.upscaleModelPath))
+                  : '';
+                const result = await NativeModules.Anima.generate(
+                  physical,
+                  String(req.prompt ?? ''),
+                  String(req.negativePrompt ?? ''),
+                  Number(req.width) || 512,
+                  Number(req.height) || 512,
+                  Number(req.steps) || 4,
+                  Number(req.cfg) || 1,
+                  Number.isInteger(req.seed) ? req.seed : 42,
+                  upscale,
+                );
+                inject(
+                  `window.__nsAnimaResult && window.__nsAnimaResult(${JSON.stringify(id)},${JSON.stringify(JSON.stringify(result))},'')`,
+                );
+              } catch (e: any) {
+                inject(
+                  `window.__nsAnimaResult && window.__nsAnimaResult(${JSON.stringify(id)},'',${JSON.stringify(String(e?.message || e))})`,
+                );
+              }
+            })().catch(() => {});
+            break;
+          }
+          case 'animaCancel':
+            NativeModules.Anima?.cancel?.();
+            break;
           case 'toast': {
             const text = String(msg.msg ?? '');
             if (text) {

@@ -20,6 +20,9 @@
     if (kind === 'kengine' && NS.KengineBackend) {
       return new NS.KengineBackend(st);
     }
+    if (kind === 'anima' && NS.AnimaBackend) {
+      return new NS.AnimaBackend(st);
+    }
     if (kind === 'remote' && NS.RemoteImageBackend) {
       return new NS.RemoteImageBackend(st);
     }

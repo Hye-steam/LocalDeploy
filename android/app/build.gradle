@@ -88,8 +88,8 @@ android {
         applicationId "app.localdeploy"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
-        versionName "0.5.0"
+        versionCode 6
+        versionName "0.6.0"
         ndk {
             abiFilters "arm64-v8a"
         }
@@ -172,6 +172,12 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            pickFirsts += ['lib/arm64-v8a/libonnxruntime.so', 'lib/arm64-v8a/libMNN.so']
+        }
+    }
     flavorDimensions "distribution"
     productFlavors {
         prod {
@@ -246,6 +252,10 @@ dependencies {
     // OkHttp for DownloadModule (network requests)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
+    // WinkyUpscaler2 ONNX inference (v0.6.0). Matches the
+    // onnxruntime-react-native 1.23.x native libs already in the app.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
     testImplementation("androidx.test:core-ktx:1.7.0")
@@ -310,3 +320,56 @@ tasks.register("fetchMnn") {
     }
 }
 tasks.named("preBuild") { dependsOn("fetchMnn") }
+
+// Built-in Anima-cpu engine (v0.6.0): stable-diffusion.cpp fork
+// (sepiablue-ai, branch anima-lowmem-8, MIT) cross-compiled for
+// arm64-v8a CPU in CI. The sd-cli PIE executable ships in jniLibs as
+// libsdcli.so so Android extracts it to nativeLibraryDir, where the
+// app may exec it. AVX fast-engine patches are guarded by
+// __AVX512F__/__AVX2__ and compile out on arm64; ggml uses NEON.
+def sdCppDir = layout.buildDirectory.dir("sdcpp").get().asFile
+tasks.register("fetchSdCpp") {
+    outputs.dir(sdCppDir)
+    doLast {
+        def jni = new File(projectDir, "src/main/jniLibs/arm64-v8a")
+        jni.mkdirs()
+        def dest = new File(jni, "libsdcli.so")
+        if (dest.exists() && dest.length() > 0) return
+        def run = { List<String> cmd ->
+            println "fetchSdCpp: " + cmd.join(" ")
+            def proc = new ProcessBuilder(cmd).inheritIO().start()
+            if (proc.waitFor() != 0) throw new GradleException("fetchSdCpp failed: " + cmd.join(" "))
+        }
+        def src = new File(sdCppDir, "src")
+        if (!new File(src, "CMakeLists.txt").exists()) {
+            sdCppDir.mkdirs()
+            run(["git", "clone", "--depth", "1", "--branch", "anima-lowmem-8",
+                 "--recursive", "https://github.com/sepiablue-ai/stable-diffusion.cpp",
+                 src.absolutePath])
+        }
+        def build = new File(sdCppDir, "build")
+        def toolchain = new File(android.ndkDirectory, "build/cmake/android.toolchain.cmake")
+        run(["cmake", "-S", src.absolutePath, "-B", build.absolutePath,
+             "-DCMAKE_TOOLCHAIN_FILE=" + toolchain.absolutePath,
+             "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-24",
+             "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release",
+             "-DSD_CUDA=OFF", "-DSD_VULKAN=OFF", "-DSD_METAL=OFF",
+             "-DSD_OPENCL=OFF", "-DSD_SYCL=OFF", "-DSD_BUILD_EXAMPLES=ON",
+             "-DSD_BUILD_SERVER=OFF", "-DGGML_NATIVE=OFF",
+             "-DGGML_LLAMAFILE=OFF", "-DGGML_BACKEND_DL=OFF",
+             "-DBUILD_SHARED_LIBS=OFF"])
+        run(["cmake", "--build", build.absolutePath, "--target", "sd-cli", "-j4"])
+        def cli = fileTree(build).matching { include "**/sd-cli" }.files.find { it.isFile() }
+        if (!cli) throw new GradleException("fetchSdCpp: sd-cli binary not found under " + build)
+        copy { from cli; into jni; rename { "libsdcli.so" } }
+        // Any shared libs sd-cli still needs (ggml backends, libomp).
+        fileTree(build).matching { include "**/*.so" }.files.each { so ->
+            copy { from so; into jni }
+        }
+        def omp = fileTree(new File(android.ndkDirectory, "toolchains/llvm/prebuilt"))
+            .matching { include "**/lib/linux/aarch64/libomp.so" }.files.find { true }
+        if (omp) copy { from omp; into jni }
+        println "fetchSdCpp: libsdcli.so " + dest.length() + " bytes"
+    }
+}
+tasks.named("preBuild") { dependsOn("fetchSdCpp") }

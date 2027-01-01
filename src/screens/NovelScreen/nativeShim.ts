@@ -143,7 +143,7 @@ export const NATIVE_SHIM_JS = `
 
   // ---------- status caches (sync interface, async refresh) ----------
   var llamaCache = window.__nsLlamaCache || {running: false, libAvailable: true, modelName: '', lastError: '请先到「模型」页加载模型'};
-  var engineCache = {running: true, builtin: true, type: 'sd15', lastError: '', log: '内置生图引擎（SdMnn）就绪，APP 内直接生图'};
+  var engineCache = {running: true, builtin: true, type: 'sd15', lastError: '', log: '内置生图引擎就绪（Anima-cpu / SdMnn），APP 内直接生图'};
   var lastLlamaQuery = 0;
   var localModelsCache = {};
   var lastListQuery = 0;
@@ -171,7 +171,7 @@ export const NATIVE_SHIM_JS = `
   window.__nsSetEngineCache = function (obj) { engineCache = obj || engineCache; };
   function probeEngine(port, announce) {
     // 内置 SdMnn 引擎：无需探测外部服务，状态恒就绪（模型由引擎页自动识别）。
-    engineCache = {running: true, builtin: true, type: 'sd15', lastError: '', log: '内置生图引擎（SdMnn）就绪，APP 内直接生图'};
+    engineCache = {running: true, builtin: true, type: 'sd15', lastError: '', log: '内置生图引擎就绪（Anima-cpu / SdMnn），APP 内直接生图'};
     if (announce) post({type: 'toast', msg: '内置生图已就绪'});
   }
 
@@ -266,18 +266,18 @@ export const NATIVE_SHIM_JS = `
     httpCancel: function (id) { post({type: 'httpCancel', id: id}); },
     // 内置生图引擎 SdMnn：生图经 sdGenerate 桥直接在 APP 内跑，无外部 App/端口。
     engineStart: function (modelDir, type, port, lowram) {
-      engineCache = {running: true, builtin: true, type: type || 'sd15', model: modelDir || '', lastError: '', log: '内置生图引擎（SdMnn）就绪，APP 内直接生图'};
+      engineCache = {running: true, builtin: true, type: type || 'sd15', model: modelDir || '', lastError: '', log: '内置生图引擎就绪（Anima-cpu / SdMnn），APP 内直接生图'};
       post({type: 'toast', msg: '内置生图已就绪'});
       return true;
     },
     engineStop: function () {
-      engineCache = {running: true, builtin: true, type: 'sd15', lastError: '', log: '内置生图引擎（SdMnn）就绪，APP 内直接生图'};
+      engineCache = {running: true, builtin: true, type: 'sd15', lastError: '', log: '内置生图引擎就绪（Anima-cpu / SdMnn），APP 内直接生图'};
     },
     engineStatus: function () {
       return JSON.stringify(engineCache);
     },
     engineLog: function () {
-      return '内置生图引擎（SdMnn）就绪，APP 内直接生图，不用装外部软件。';
+      return '内置生图引擎就绪（Anima-cpu / SdMnn），APP 内直接生图，不用装外部软件。';
     },
     engineTouch: function () {},
     // kengine: not bundled in PocketPal
@@ -390,6 +390,8 @@ export const NATIVE_SHIM_JS = `
     setStatusBar: function () {},
     setKeepScreenOn: function () {},
     sdGenerate: function (id, reqJson) { post({type: 'sdGenerate', id: id, reqJson: String(reqJson || '{}')}); },
+    animaGenerate: function (id, reqJson) { post({type: 'animaGenerate', id: id, reqJson: String(reqJson || '{}')}); },
+    animaCancel: function () { post({type: 'animaCancel'}); },
     toast: function (msg) { post({type: 'toast', msg: String(msg == null ? '' : msg)}); },
     openUrl: function (url) { post({type: 'openUrl', url: String(url || '')}); },
   };

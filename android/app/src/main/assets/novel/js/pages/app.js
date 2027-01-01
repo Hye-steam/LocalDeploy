@@ -2148,6 +2148,12 @@
           }
         } catch (_) {}
       }
+      if (isAnima && window.__nsAnimaHint) {
+        const h = window.__nsAnimaHint;
+        if (h.stage) stage = h.stage;
+        if (h.step > 0) step = h.step;
+        if (h.total > 0) total = h.total;
+      }
       return { stage, step, total, pct };
     }
 
@@ -2163,15 +2169,26 @@
         const perStep = elapsedMs / hint.step;
         etaSec = Math.max(1, Math.round(((hint.total - hint.step) * perStep + 3500) / 1000));
       } else if (pct < 0) {
-        const ratio = elapsedMs / estTotalMs;
-        pct = ratio <= 0.85
-          ? Math.max(5, Math.round(ratio * 88))
-          : Math.min(95, Math.round(75 + (1 - Math.exp(-(ratio - 0.85) * 1.4)) * 20));
-        const rem = Math.round((estTotalMs - elapsedMs) / 1000);
-        if (rem > 1) etaSec = rem;
+        if (isAnima) {
+          // 真实阶段进度：无采样步数时不编百分比，只按阶段给粗略位置，
+          // 已用时与最后输出行在 stageText/etaText 里显示。
+          pct = /解码|decode/i.test(hint.stage) ? 92
+            : /采样|生图中/.test(hint.stage) ? 50
+            : /加载|编码/.test(hint.stage) ? 15 : 8;
+          etaSec = -1;
+        } else {
+          const ratio = elapsedMs / estTotalMs;
+          pct = ratio <= 0.85
+            ? Math.max(5, Math.round(ratio * 88))
+            : Math.min(95, Math.round(75 + (1 - Math.exp(-(ratio - 0.85) * 1.4)) * 20));
+          const rem = Math.round((estTotalMs - elapsedMs) / 1000);
+          if (rem > 1) etaSec = rem;
+        }
       }
-      const stageText = hint.stage || (elapsedSec < 4 ? '初始化 / 文本编码' : (pct >= 88 ? 'VAE 图像解码收尾' : (isAnima ? 'Anima CPU 采样中（较慢，请耐心等）' : 'NPU 推理采样中')));
-      const etaText = etaSec > 0 ? ('预计还剩 ~' + fmtGenSecs(etaSec)) : '正在解码 / 收尾…';
+      const stageText = hint.stage || (elapsedSec < 4 ? '初始化 / 文本编码' : (isAnima ? 'Anima CPU 生成中（等引擎输出）' : (pct >= 88 ? 'VAE 图像解码收尾' : 'NPU 推理采样中')));
+      const etaText = etaSec > 0 ? ('预计还剩 ~' + fmtGenSecs(etaSec))
+        : isAnima ? (elapsedSec > 600 ? '已超过10分钟，可点取消后降到512×512重试' : '手机CPU生成较慢，512约几分钟')
+        : '正在解码 / 收尾…';
       if (opts && typeof opts.onTick === 'function') {
         opts.onTick({ elapsedSec, pct, stageText, etaText, text: stageText + ' · 已用 ' + fmtGenSecs(elapsedSec) + ' · ' + etaText });
       }
@@ -2624,11 +2641,126 @@
   }
 
   // ============================================================ 生图工作台（一等入口，无小说/章节也能直接生图）
+// ---- 提示词模板库（自建精选，Danbooru 风格 tags；现成中英库多为
+// GPL/非商用许可，未直接抄录）+ 中文提示词翻译 ----
+const WB_TEMPLATES = [
+{ cat: '人物', name: 'Vanta 猫耳女仆', tags: '1girl, black long curly hair, purple eyes, black cat ears, white maid headdress, black and white lolita maid dress, black cat tail'},
+{ cat: '人物', name: '黑长直少女', tags: '1girl, long black hair, straight hair, brown eyes, gentle smile'},
+{ cat: '人物', name: '银发红瞳', tags: '1girl, silver hair, red eyes, pale skin, expressionless'},
+{ cat: '人物', name: '双马尾', tags: '1girl, twintails, hair ribbons, fang, cheerful'},
+{ cat: '服装', name: 'JK 制服', tags: 'school uniform, sailor collar, pleated skirt, thighhighs, loafers'},
+{ cat: '服装', name: '汉服', tags: 'hanfu, chinese clothes, wide sleeves, hair ornament, tassel'},
+{ cat: '服装', name: '旗袍', tags: 'china dress, side slit, hair bun, earrings'},
+{ cat: '服装', name: '女仆装', tags: 'maid outfit, maid headdress, apron, frills'},
+{ cat: '服装', name: '泳装海边', tags: 'bikini, beach, ocean, summer, wet hair, sunlight'},
+{ cat: '服装', name: '晚礼服', tags: 'evening gown, elegant dress, jewelry, gloves'},
+{ cat: '场景', name: '赛博朋克街道', tags: 'cyberpunk city, neon lights, rainy street, night, reflections'},
+{ cat: '场景', name: '治愈日常', tags: 'cozy room, window sunlight, cat, coffee, warm atmosphere'},
+{ cat: '场景', name: '樱花校园', tags: 'cherry blossoms, school, spring, petals falling'},
+{ cat: '场景', name: '海边黄昏', tags: 'beach, sunset, golden hour, waves, sky'},
+{ cat: '场景', name: '古风庭院', tags: 'chinese garden, pavilion, bamboo, mist, lanterns'},
+{ cat: '画风', name: '精致二次元', tags: 'masterpiece, best quality, detailed, anime style'},
+{ cat: '画风', name: '水彩风', tags: 'watercolor, soft colors, painterly'},
+{ cat: '画风', name: '厚涂', tags: 'thick painting, rich colors, detailed shading'},
+{ cat: '光影', name: '逆光', tags: 'backlighting, rim light, lens flare'},
+{ cat: '光影', name: '夜景霓虹', tags: 'night, neon glow, city lights, bokeh'},
+{ cat: '光影', name: '柔光', tags: 'soft lighting, warm light, gentle shadows'},
+{ cat: 'NSFW', name: '黑色比基尼', tags: 'black bikini, cleavage, navel, wet skin, beach'},
+{ cat: 'NSFW', name: '内衣', tags: 'lingerie, lace bra, panties, garter belt, thighhighs'},
+{ cat: 'NSFW', name: '吊带睡裙', tags: 'nightgown, spaghetti straps, bare shoulders, bedroom, bed'},
+{ cat: 'NSFW', name: '渔网袜高跟鞋', tags: 'fishnet stockings, high heels, legs, sitting'},
+{ cat: 'NSFW', name: '湿发脸红', tags: 'wet hair, blush, sweat, seductive smile, half-closed eyes'},
+{ cat: 'NSFW', name: '温泉', tags: 'onsen, steam, towel, wet skin, blush, night'},
+{ cat: 'NSFW', name: '泳池夜景', tags: 'pool, night, wet skin, bikini, water droplets, moonlight'},
+{ cat: 'NSFW', name: '躺床诱惑', tags: 'lying on bed, bedroom, looking at viewer, seductive pose, bare shoulders'},
+{ cat: 'NSFW', name: '浴室', tags: 'bathroom, bathtub, steam, wet hair, towel'},
+];
+const WB_NEG_TEMPLATES = [
+{ name: '通用负面', tags: 'lowres, bad anatomy, bad hands, missing fingers, worst quality, low quality, blurry, watermark, text'},
+{ name: '防畸形手', tags: 'bad hands, extra fingers, missing fingers, fused fingers, deformed hands'},
+{ name: '防多余人物', tags: 'multiple girls, extra person, duplicate, crowd'},
+];
+const ZH_TAG_DICT = [
+['猫耳', 'cat ears'], ['女仆', 'maid outfit'], ['黑发', 'black hair'], ['紫瞳', 'purple eyes'],
+['长发', 'long hair'], ['短发', 'short hair'], ['双马尾', 'twintails'], ['银发', 'silver hair'],
+['红瞳', 'red eyes'], ['蓝瞳', 'blue eyes'], ['少女', '1girl'], ['女孩', '1girl'], ['美女', 'beautiful girl'],
+['比基尼', 'bikini'], ['泳装', 'swimsuit'], ['海边', 'beach'], ['海滩', 'beach'], ['黄昏', 'sunset'],
+['日落', 'sunset'], ['制服', 'school uniform'], ['汉服', 'hanfu'], ['旗袍', 'china dress'],
+['赛博朋克', 'cyberpunk city, neon lights'], ['夜景', 'night, city lights'], ['樱花', 'cherry blossoms'],
+['温泉', 'onsen, steam'], ['卧室', 'bedroom'], ['浴室', 'bathroom'], ['泳池', 'pool'],
+['湿发', 'wet hair'], ['脸红', 'blush'], ['微笑', 'smile'], ['治愈', 'cozy, warm atmosphere'],
+['日常', 'daily life'], ['咖啡', 'coffee'], ['猫', 'cat'], ['雨', 'rain'], ['雪', 'snow'],
+['森林', 'forest'], ['城市', 'city'], ['街道', 'street'], ['阳光', 'sunlight'], ['月光', 'moonlight'],
+['内衣', 'lingerie'], ['睡裙', 'nightgown'], ['高跟鞋', 'high heels'], ['渔网袜', 'fishnet stockings'],
+['丝袜', 'thighhighs'], ['裙子', 'dress'], ['礼服', 'evening gown'], ['古风', 'chinese style'],
+['水彩', 'watercolor'], ['逆光', 'backlighting, rim light'],
+];
+function zhPromptToTags(text) {
+const s = String(text || '');
+if (!/[一-鿿]/.test(s)) return s;
+const tags = [];
+let rest = s;
+for (const [zh, en] of ZH_TAG_DICT) {
+if (rest.includes(zh)) { tags.push(en); rest = rest.split(zh).join(' ');}
+}
+const ascii = rest.replace(/[一-鿿，。、；：！？（）《》“”‘’]/g, ' ').replace(/\s+/g, ' ').trim();
+if (ascii) tags.push(ascii);
+// 未识别中文保留原文：Qwen3 编码器懂中文，直输也有一定理解
+const leftZh = rest.replace(/[^一-鿿]/g, '');
+if (leftZh &&!tags.length) return s;
+return tags.join(', ') || s;
+}
+async function translatePromptIfZh(text) {
+const s = String(text || '').trim();
+if (!/[一-鿿]/.test(s)) return s;
+try {
+const ls = NS.llama && NS.llama.status && NS.llama.status();
+if (ls && ls.running && NS.llama.complete) {
+const res = await Promise.race([
+NS.llama.complete({ prompt: '把下面的中文生图描述翻译成英文 Danbooru tags，逗号分隔，只输出 tags：\n' + s, maxTokens: 200, temperature: 0.2}),
+new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000)),
+]);
+const out = String((res && (res.text || res.content)) || res || '').trim();
+if (out && /[a-zA-Z]/.test(out)) return out.replace(/^```.*$/gm, '').trim();
+}
+} catch (e) {}
+return zhPromptToTags(s);
+}
+function wbMyTemplates() {
+try { return JSON.parse(localStorage.getItem('ld_wb_my_templates') || '[]');} catch (e) { return [];}
+}
+function wbTemplatesHtml() {
+const wb = wbState();
+const q = (wb.tplQuery || '').trim().toLowerCase();
+const all = WB_TEMPLATES.concat(wbMyTemplates().map((t) => ({ cat: '我的模板', name: t.name, tags: t.tags})));
+const cats = [...new Set(all.map((t) => t.cat))];
+let html = '<div class="h2">提示词模板（点选拼接，可多选）</div><div class="card">' +
+'<input id="wbTplSearch" placeholder="搜索模板：如 女仆 / bikini / 夜景" value="' + esc(wb.tplQuery || '') + '" style="width:100%;margin-bottom:8px">' +
+'<div class="row" style="gap:6px;margin-bottom:6px"><button class="btn ghost sm" data-act="wbTplClear">清空提示词</button>' +
+'<button class="btn ghost sm" data-act="wbTplSaveMine">把当前提示词存为我的模板</button></div>';
+for (const cat of cats) {
+const items = all.filter((t) => t.cat === cat &&
+(!q || t.name.toLowerCase().includes(q) || t.tags.toLowerCase().includes(q) || cat.includes(q)));
+if (!items.length) continue;
+const folded = cat === 'NSFW' &&!wb.showNsfw &&!q;
+html += '<div style="margin:8px 0 4px;font-weight:600;font-size:13px">' + esc(cat) +
+(cat === 'NSFW'? ' <button class="btn ghost sm" data-act="wbTplNsfw">' + (folded? '展开': '折叠') + '</button>': '') + '</div>';
+if (!folded) {
+html += '<div class="row" style="flex-wrap:wrap;gap:6px">' + items.map((t) =>
+'<button class="btn ghost sm" data-act="wbTplAdd" data-tags="' + esc(t.tags) + '">' + esc(t.name) + '</button>').join('') + '</div>';
+}
+}
+html += '<div style="margin:10px 0 4px;font-weight:600;font-size:13px">负面词模板</div><div class="row" style="flex-wrap:wrap;gap:6px">' +
+WB_NEG_TEMPLATES.map((t) => '<button class="btn ghost sm" data-act="wbTplNeg" data-tags="' + esc(t.tags) + '">' + esc(t.name) + '</button>').join('') +
+'</div></div>';
+return html;
+}
+
   function wbState() {
     if (!S.wb) {
       S.wb = {
         prompt: '', neg: '',
-        ratio: (S.settings && S.settings.defaultRatio) || '3:4',
+        ratio: '1:1',
         result: null, savedPath: '', error: '',
       };
     }
@@ -2750,7 +2882,7 @@
 
     // 提示词与生成
     html += '<div class="h2">生图</div><div class="card">' +
-      '<label class="field">英文提示词<textarea id="wbPrompt" rows="3" placeholder="1girl, black hair, purple eyes, maid dress, sunset">' +
+      '<label class="field">提示词（可中文 / 英文 / 混输，中文会自动转英文 tags）<textarea id="wbPrompt" rows="3" placeholder="例：黑发紫瞳猫耳女仆，海边黄昏 / 1girl, black hair, purple eyes, maid dress, sunset">' +
         esc(wb.prompt) + '</textarea></label>' +
       '<label class="field">负面提示词（可选，留空用默认）<textarea id="wbNeg" rows="2" placeholder="lowres, bad anatomy, bad hands, blurry, watermark, text">' +
         esc(wb.neg) + '</textarea></label>' +
@@ -2776,11 +2908,12 @@
     } else if (wb.error) {
       html += '<div class="muted" style="color:var(--bad)">' + esc(wb.error) + '</div>';
     } else {
-      html += '<div class="muted">填好英文提示词，点「生成图片」即可。生成结果会显示在这里，可保存到' +
+      html += '<div class="muted">填好提示词（中文也行），点「生成图片」即可。默认512×512/4步最快，3:4为512×768/8步预计更久。生成结果会显示在这里，可保存到' +
         (S.book ? '本书图集' : '生图工作台图集') + '。</div>';
     }
     html += '</div></div>';
 
+    html += wbTemplatesHtml();
     // 最近保存
     try {
       const dir = wbSaveDir();
@@ -2802,6 +2935,8 @@
 
     const pEl = $('wbPrompt');
     if (pEl) pEl.addEventListener('input', () => { wbState().prompt = pEl.value; });
+    const tplSearch = $('wbTplSearch');
+    if (tplSearch) tplSearch.addEventListener('input', () => { wbState().tplQuery = tplSearch.value; const v = tplSearch.value; renderWorkbench(); const el2 = $('wbTplSearch'); if (el2) { el2.focus(); el2.setSelectionRange(v.length, v.length); } });
     const nEl = $('wbNeg');
     if (nEl) nEl.addEventListener('input', () => { wbState().neg = nEl.value; });
     const wTog = $('wbWinkyToggle');
@@ -2830,7 +2965,7 @@
     if ($('wbPrompt')) wb.prompt = $('wbPrompt').value;
     if ($('wbNeg')) wb.neg = $('wbNeg').value;
     if (!wb.prompt.trim()) {
-      NS.toast('先填英文提示词，例如：1girl, black hair, purple eyes, maid dress, sunset');
+      NS.toast('先填提示词，例如：黑发紫瞳猫耳女仆，海边黄昏');
       return;
     }
     const scan = autoDetectAll(settings(), false);
@@ -2855,8 +2990,10 @@
     renderWorkbench();
     try {
       const isAnima = kind === 'anima';
+      const finalPrompt = await translatePromptIfZh(wb.prompt);
+      if (finalPrompt !== wb.prompt) NS.toast('中文提示词已转英文：' + finalPrompt.slice(0, 80));
       const res = await runImageGeneration({
-        scenePrompt: wb.prompt,
+        scenePrompt: finalPrompt,
         characters: [],
         framing: '',
         suffix: '',
@@ -7191,6 +7328,11 @@
     pickScene: (el) => pickScene(el),
     generateIll: () => generateIll(),
     wbGenerate: () => generateWorkbench(),
+    wbTplAdd: (el) => { const wb = wbState(); if ($('wbPrompt')) wb.prompt = $('wbPrompt').value; const t = el.getAttribute('data-tags') || ''; wb.prompt = wb.prompt.trim() ? wb.prompt.replace(/[,，\s]+$/, '') + ', ' + t : t; renderWorkbench(); },
+    wbTplNeg: (el) => { const wb = wbState(); wb.neg = el.getAttribute('data-tags') || ''; renderWorkbench(); },
+    wbTplClear: () => { wbState().prompt = ''; renderWorkbench(); },
+    wbTplNsfw: () => { const wb = wbState(); wb.showNsfw = !wb.showNsfw; renderWorkbench(); },
+    wbTplSaveMine: () => { const wb = wbState(); if ($('wbPrompt')) wb.prompt = $('wbPrompt').value; if (!wb.prompt.trim()) { NS.toast('先填提示词再保存'); return; } const name = (window.prompt && window.prompt('模板名', wb.prompt.slice(0, 12))) || wb.prompt.slice(0, 12); const list = wbMyTemplates(); list.push({ name, tags: wb.prompt.trim() }); try { localStorage.setItem('ld_wb_my_templates', JSON.stringify(list)); } catch (e) {} NS.toast('已存为我的模板：' + name); renderWorkbench(); },
     wbSave: () => saveWorkbenchImage(),
     wbRatio: (el) => { wbState().ratio = el.getAttribute('data-ratio') || '3:4'; renderWorkbench(); },
     wbGoModels: () => { S.modelTab = 'image'; setView('engine'); },

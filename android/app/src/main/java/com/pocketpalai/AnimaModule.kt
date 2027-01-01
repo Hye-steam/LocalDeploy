@@ -55,6 +55,7 @@ class AnimaModule(reactContext: ReactApplicationContext) :
   fun cancel() {
     cancelled = true
     try { process?.destroy() } catch (_: Throwable) {}
+    try { process?.destroyForcibly() } catch (_: Throwable) {}
   }
 
   @ReactMethod
@@ -95,7 +96,7 @@ class AnimaModule(reactContext: ReactApplicationContext) :
           emitProgress(0, steps, "可用内存偏紧，已自动降到 ${w}×${h} 防闪退")
         }
         val outFile = File(reactApplicationContext.cacheDir, "anima-out-${System.currentTimeMillis()}.png")
-        val threads = 3 // fewer thread workspaces = lower peak RAM on phone
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(4, 6)
         val cmd = mutableListOf(
           exe.absolutePath,
           "--diffusion-model", File(dir, "anima-q4.gguf").absolutePath,
@@ -142,26 +143,56 @@ class AnimaModule(reactContext: ReactApplicationContext) :
         pb.environment()["LD_LIBRARY_PATH"] =
           reactApplicationContext.applicationInfo.nativeLibraryDir
         if (availMb > 0) {
+          // 权重约1.8GB：上限压太低会每步反复流式读盘，慢到半小时。
+          // 按可用内存放宽，留500MB给系统/app，其余尽量让权重驻留。
           pb.environment()["SD_ANIMA_RAM_MB"] =
-            (availMb - 900).coerceIn(512, 1536).toString()
+            (availMb - 500).coerceIn(1600, 4096).toString()
         }
         val proc = pb.start()
         process = proc
         val tail = StringBuilder()
         val progressRe = Regex("""(\d+)\s*/\s*(\d+)""")
-        proc.inputStream.bufferedReader().forEachLine { line ->
-          if (tail.length > 4000) tail.delete(0, tail.length - 2000)
-          tail.append(line).append('\n')
-          val m = progressRe.find(line)
-          if (m != null) {
-            val step = m.groupValues[1].toIntOrNull() ?: 0
-            val total = m.groupValues[2].toIntOrNull() ?: 0
-            if (total in 1..100 && step in 0..total) {
-              emitProgress(step, total, "Anima 生图中 $step/$total 步")
+        @Volatile var lastLine = ""
+        @Volatile var lastOutputAt = System.currentTimeMillis()
+        val startedAt = lastOutputAt
+        val reader = thread {
+          try {
+            proc.inputStream.bufferedReader().forEachLine { line ->
+              lastLine = line.trim().take(120)
+              lastOutputAt = System.currentTimeMillis()
+              synchronized(tail) {
+                if (tail.length > 4000) tail.delete(0, tail.length - 2000)
+                tail.append(line).append('\n')
+              }
+              val m = progressRe.find(line)
+              if (m != null) {
+                val step = m.groupValues[1].toIntOrNull() ?: 0
+                val total = m.groupValues[2].toIntOrNull() ?: 0
+                if (total in 1..100 && step in 0..total) {
+                  emitProgress(step, total, "Anima 采样中 $step/$total 步")
+                }
+              } else if (line.contains("decode", true) || line.contains("vae", true)) {
+                emitProgress(steps, steps, "Anima 解码出图中…")
+              }
             }
-          }
+          } catch (_: Throwable) {}
         }
-        val code = proc.waitFor()
+        var code = -1
+        while (true) {
+          if (proc.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) { code = proc.exitValue(); break }
+          val elapsedSec = (System.currentTimeMillis() - startedAt) / 1000
+          val silentSec = (System.currentTimeMillis() - lastOutputAt) / 1000
+          val stage = if (silentSec > 180) {
+            "引擎已 ${silentSec} 秒无输出（已用 ${elapsedSec} 秒），可能卡住，可点取消降到512重试"
+          } else {
+            "Anima 生成中 · 已用 ${elapsedSec} 秒" +
+              if (lastLine.isNotBlank()) " · $lastLine" else ""
+          }
+          lastStep = -999 // force heartbeat emit
+          emitProgress(0, steps, stage)
+          if (cancelled) { try { proc.destroyForcibly() } catch (_: Throwable) {} }
+        }
+        reader.join(2000)
         process = null
         writeLog("exit=$code availMemMb=${availMemMb()}\n" + tail.toString())
         if (cancelled) throw IllegalStateException("已取消生图")

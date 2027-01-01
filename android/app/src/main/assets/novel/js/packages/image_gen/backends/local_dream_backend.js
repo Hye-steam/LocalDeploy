@@ -87,6 +87,7 @@
     }
   };
   window.__nsAnimaProgress = function (step, total, stage) {
+    window.__nsAnimaHint = { step: step || 0, total: total || 0, stage: stage || '', at: Date.now() };
     const el = document.getElementById('genProgStage');
     if (el && stage) el.textContent = stage;
     const now = Date.now();
@@ -134,6 +135,7 @@
     const seed = Number.isInteger(req.seed) ? req.seed : 42;
     const upscaleModelPath = eng.winkyUpscale && eng.winkyPath ? eng.winkyPath : '';
     const started = Date.now();
+    window.__nsAnimaHint = { step: 0, total: steps, stage: 'Anima 加载模型中…', at: started };
     const id = 'anima' + (++seq);
     const result = await new Promise((resolve, reject) => {
       pending[id] = { resolve, reject };

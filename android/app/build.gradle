@@ -337,7 +337,8 @@ tasks.register("fetchSdCpp") {
         if (dest.exists() && dest.length() > 0) return
         def run = { List<String> cmd ->
             println "fetchSdCpp: " + cmd.join(" ")
-            def proc = new ProcessBuilder(cmd).inheritIO().start()
+            def proc = new ProcessBuilder(cmd).redirectErrorStream(true).start()
+            proc.inputStream.eachLine { line -> println line }
             if (proc.waitFor() != 0) throw new GradleException("fetchSdCpp failed: " + cmd.join(" "))
         }
         def src = new File(sdCppDir, "src")
@@ -355,7 +356,9 @@ tasks.register("fetchSdCpp") {
              "-DANDROID_STL=c++_static", "-DCMAKE_BUILD_TYPE=Release",
              "-DSD_CUDA=OFF", "-DSD_VULKAN=OFF", "-DSD_METAL=OFF",
              "-DSD_OPENCL=OFF", "-DSD_SYCL=OFF", "-DSD_BUILD_EXAMPLES=ON",
-             "-DSD_BUILD_SERVER=OFF", "-DGGML_NATIVE=OFF",
+             "-DSD_BUILD_SERVER=OFF", "-DSD_OPENSSL=OFF",
+             "-DSD_WEBP=OFF", "-DSD_WEBM=OFF", "-DSD_BUILD_PCH=OFF",
+             "-DGGML_NATIVE=OFF",
              "-DGGML_LLAMAFILE=OFF", "-DGGML_BACKEND_DL=OFF",
              "-DBUILD_SHARED_LIBS=OFF"])
         run(["cmake", "--build", build.absolutePath, "--target", "sd-cli", "-j4"])

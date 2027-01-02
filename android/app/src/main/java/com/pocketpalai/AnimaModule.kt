@@ -152,14 +152,14 @@ class AnimaModule(reactContext: ReactApplicationContext) :
         process = proc
         val tail = StringBuilder()
         val progressRe = Regex("""(\d+)\s*/\s*(\d+)""")
-        @Volatile var lastLine = ""
-        @Volatile var lastOutputAt = System.currentTimeMillis()
-        val startedAt = lastOutputAt
+        val lastLine = java.util.concurrent.atomic.AtomicReference("")
+        val lastOutputAt = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+        val startedAt = lastOutputAt.get()
         val reader = thread {
           try {
             proc.inputStream.bufferedReader().forEachLine { line ->
-              lastLine = line.trim().take(120)
-              lastOutputAt = System.currentTimeMillis()
+              lastLine.set(line.trim().take(120))
+              lastOutputAt.set(System.currentTimeMillis())
               synchronized(tail) {
                 if (tail.length > 4000) tail.delete(0, tail.length - 2000)
                 tail.append(line).append('\n')
@@ -181,12 +181,12 @@ class AnimaModule(reactContext: ReactApplicationContext) :
         while (true) {
           if (proc.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) { code = proc.exitValue(); break }
           val elapsedSec = (System.currentTimeMillis() - startedAt) / 1000
-          val silentSec = (System.currentTimeMillis() - lastOutputAt) / 1000
+          val silentSec = (System.currentTimeMillis() - lastOutputAt.get()) / 1000
           val stage = if (silentSec > 180) {
             "引擎已 ${silentSec} 秒无输出（已用 ${elapsedSec} 秒），可能卡住，可点取消降到512重试"
           } else {
             "Anima 生成中 · 已用 ${elapsedSec} 秒" +
-              if (lastLine.isNotBlank()) " · $lastLine" else ""
+              if (lastLine.get().isNotBlank()) " · ${lastLine.get()}" else ""
           }
           lastStep = -999 // force heartbeat emit
           emitProgress(0, steps, stage)
